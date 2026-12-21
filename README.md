@@ -11,5 +11,7 @@ Etkinlikler için masa düzeni kurup misafirleri sürükle-bırak ile yerleştir
 4. **Yerleştir** – misafirleri koltuklara sürükle-bırak
 5. **Dışa aktar** – PNG, yazdır/PDF, CSV (Excel), JSON kaydet/yükle
 
+Masa şekilleri: yuvarlak, kare, dikdörtgen, oval, yarım ay, ziyafet. Şekli panelden plana sürükleyin; masalar üst üste binemez; zoom için +/−, Ctrl+tekerlek.
+
 ## Yayınlama
 GitHub → Settings → Pages → Branch `main` / root.

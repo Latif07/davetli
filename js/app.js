@@ -25,7 +25,7 @@ let saveT;
 function save() { clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { } }, 150); }
 
 const F = { q: '', cats: new Set(), status: 'all' };      // filtre (kaydedilmez)
-const UI = { shape: 'round', seats: 10, count: 1, sel: null, bulkErr: '' };
+const UI = { shape: 'round', seats: 10, count: 1, sel: null, bulkErr: '', zoom: 1 };
 
 /* ---------- Yardımcılar ---------- */
 const tbl = id => S.tables.find(t => t.id === id);
@@ -47,31 +47,65 @@ function initials(name) {
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 2400); }
 
 /* ---------- Geometri ---------- */
+const SHAPES = { round: 'Yuvarlak', square: 'Kare', rect: 'Dikdörtgen', oval: 'Oval', half: 'Yarım ay', banquet: 'Ziyafet (uzun)' };
+const MAXSEAT = 30, GAP = 8;
+const rotPt = (p, r) => r === 90 ? { x: -p.y, y: p.x } : r === 180 ? { x: -p.x, y: -p.y } : r === 270 ? { x: p.y, y: -p.x } : p;
+
 function geom(t) {
-  const n = t.seats; let seats = [];
+  const n = t.seats, rot = t.shape === 'round' ? 0 : (t.rot || 0); let seats = [], body, ext, label = { x: 0, y: 0 };
+  const line = (k, fixed, len, horiz) => { for (let i = 0; i < k; i++) { const v = -len / 2 + (i + .5) * len / k; seats.push(horiz ? { x: v, y: fixed } : { x: fixed, y: v }); } };
   if (t.shape === 'round') {
     const r = Math.max(36, Math.round(n * 5.8 - 16)), R = r + 22;
     for (let i = 0; i < n; i++) { const a = -Math.PI / 2 + i * 2 * Math.PI / n; seats.push({ x: Math.cos(a) * R, y: Math.sin(a) * R }); }
-    return { r, hw: R + 16, hh: R + 16, seats };
+    body = { type: 'round', r }; ext = [-r, -r, r, r];
+  } else if (t.shape === 'square') {
+    const c = [0, 1, 2, 3].map(i => Math.floor(n / 4) + (i < n % 4 ? 1 : 0)), s = Math.max(64, Math.max(...c) * 40 + 16), o = s / 2 + 22;
+    line(c[0], -o, s, true); line(c[2], o, s, true); line(c[1], o, s, false); line(c[3], -o, s, false);
+    body = { type: 'rect', w: s, h: s }; ext = [-s / 2, -s / 2, s / 2, s / 2];
+  } else if (t.shape === 'oval') {
+    const b = 66, a = Math.sqrt(Math.max(0, 2 * Math.pow(38 * n / (2 * Math.PI), 2) - b * b)), rx = Math.max(70, Math.round(a - 22)), ry = 44;
+    for (let i = 0; i < n; i++) { const an = -Math.PI / 2 + i * 2 * Math.PI / n; seats.push({ x: (rx + 22) * Math.cos(an), y: (ry + 22) * Math.sin(an) }); }
+    body = { type: 'oval', rx, ry }; ext = [-rx, -ry, rx, ry];
+  } else if (t.shape === 'half') {
+    const r = Math.max(40, Math.round(38 * n / Math.PI) - 22), R = r + 22;
+    for (let i = 0; i < n; i++) { const an = Math.PI + (i + .5) * Math.PI / n; seats.push({ x: R * Math.cos(an), y: R * Math.sin(an) }); }
+    body = { type: 'half', r }; ext = [-r, -r, r, 0]; label = { x: 0, y: -r * .4 };
+  } else {                                    // rect, banquet
+    const ban = t.shape === 'banquet' && n >= 4, rest = ban ? n - 2 : n, top = Math.ceil(rest / 2), bot = rest - top;
+    const L = Math.max(top, 1) * 40 + 20, Wd = 60, o = Wd / 2 + 22;
+    line(top, -o, L, true); line(bot, o, L, true);
+    if (ban) { seats.push({ x: -(L / 2 + 22), y: 0 }, { x: L / 2 + 22, y: 0 }); }
+    body = { type: 'rect', w: L, h: Wd }; ext = [-L / 2, -Wd / 2, L / 2, Wd / 2];
   }
-  const top = Math.ceil(n / 2), bot = n - top, L = Math.max(top, 1) * 40 + 20, Wd = 60;
-  const row = (k, y) => { for (let i = 0; i < k; i++) seats.push({ x: -L / 2 + (i + .5) * L / k, y }); };
-  row(top, -(Wd / 2 + 22)); row(bot, Wd / 2 + 22);
-  let bw = L, bh = Wd;
-  if (t.rot === 90) { seats = seats.map(s => ({ x: -s.y, y: s.x })); [bw, bh] = [bh, bw]; }
-  const hw = Math.max(bw / 2, ...seats.map(s => Math.abs(s.x) + 16)), hh = Math.max(bh / 2, ...seats.map(s => Math.abs(s.y) + 16));
-  return { bw, bh, hw, hh, seats };
+  seats = seats.map(p => rotPt(p, rot));
+  label = rotPt(label, rot);
+  const pts = [{ x: ext[0], y: ext[1] }, { x: ext[2], y: ext[1] }, { x: ext[0], y: ext[3] }, { x: ext[2], y: ext[3] }].map(p => rotPt(p, rot)).concat(seats.flatMap(p => [{ x: p.x - 17, y: p.y - 17 }, { x: p.x + 17, y: p.y + 17 }]));
+  const b = { x0: Math.min(...pts.map(p => p.x)), y0: Math.min(...pts.map(p => p.y)), x1: Math.max(...pts.map(p => p.x)), y1: Math.max(...pts.map(p => p.y)) };
+  return { seats, body, rot, label, b };
 }
-function bbox(t) { const g = geom(t); return { x0: t.x - g.hw, y0: t.y - g.hh, x1: t.x + g.hw, y1: t.y + g.hh }; }
-function findSpot(t) {
-  const g = geom(t), st = S.stage, others = S.tables.map(bbox).concat([{ x0: st.x - 10, y0: st.y - 10, x1: st.x + st.w + 10, y1: st.y + st.h + 10 }]);
-  for (let y = st.y + st.h + 30 + g.hh; y < H - g.hh; y += 20)
-    for (let x = g.hw + 10; x < W - g.hw; x += 20) {
-      const b = { x0: x - g.hw - 8, y0: y - g.hh - 8, x1: x + g.hw + 8, y1: y + g.hh + 8 };
-      if (!others.some(o => b.x0 < o.x1 && b.x1 > o.x0 && b.y0 < o.y1 && b.y1 > o.y0)) return { x, y };
-    }
-  return { x: W / 2, y: H / 2 };
+const boxOf = (t, x = t.x, y = t.y, g = geom(t)) => ({ x0: x + g.b.x0, y0: y + g.b.y0, x1: x + g.b.x1, y1: y + g.b.y1 });
+const bbox = t => boxOf(t);
+const stageBox = (s = S.stage, x = s.x, y = s.y) => ({ x0: x, y0: y, x1: x + s.w, y1: y + s.h });
+const hit = (a, b) => a.x0 - GAP < b.x1 && a.x1 + GAP > b.x0 && a.y0 - GAP < b.y1 && a.y1 + GAP > b.y0;
+const inWorld = b => b.x0 >= 6 && b.y0 >= 6 && b.x1 <= W - 6 && b.y1 <= H - 6;
+function tableFits(t, x, y, g = geom(t)) {
+  const b = boxOf(t, x, y, g);
+  return inWorld(b) && !hit(b, stageBox()) && !S.tables.some(o => o !== t && hit(b, boxOf(o)));
 }
+function stageFits(x, y, s = S.stage) { const b = stageBox(s, x, y); return inWorld(b) && !S.tables.some(o => hit(b, boxOf(o))); }
+function spotSearch(t, ox, oy, nearest) {       // nearest: ox,oy'a en yakın boş yer; değilse okuma sırasıyla ilk boş yer
+  const g = geom(t), others = S.tables.filter(o => o !== t).map(o => boxOf(o)).concat([stageBox()]);
+  let best = null, bd = Infinity;
+  for (let y = 0; y <= H; y += 10) for (let x = 0; x <= W; x += 10) {
+    const b = boxOf(t, x, y, g);
+    if (!inWorld(b) || others.some(o => hit(b, o))) continue;
+    if (!nearest) return { x, y };
+    const d = (x - ox) ** 2 + (y - oy) ** 2; if (d < bd) { bd = d; best = { x, y }; }
+  }
+  return best;
+}
+const firstSpot = t => spotSearch(t, 0, 0, false);
+const nearestSpot = (t, x, y) => spotSearch(t, x, y, true);
 
 /* ---------- Filtre ---------- */
 const filterOn = () => !!(F.q || F.cats.size || F.status !== 'all');
@@ -88,7 +122,7 @@ function planSVG(o = {}) {
   const vb = o.vb || [0, 0, W, H];
   const font = 'font-family="system-ui,Segoe UI,Arial,sans-serif"';
   let s = live
-    ? `<svg id="plan" viewBox="${vb.join(' ')}" xmlns="http://www.w3.org/2000/svg">`
+    ? `<svg id="plan" viewBox="${vb.join(' ')}" xmlns="http://www.w3.org/2000/svg" style="width:${UI.zoom * 100}%">`
     : `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb.join(' ')}" width="${vb[2]}" height="${vb[3]}">` + `<rect x="${vb[0]}" y="${vb[1]}" width="${vb[2]}" height="${vb[3]}" fill="#fff"/>`;
   if (o.title) s += `<text x="${vb[0] + vb[2] / 2}" y="${vb[1] + 34}" text-anchor="middle" font-size="26" font-weight="700" fill="#1e2433" ${font}>${esc(o.title)}</text>`;
   s += `<g data-stage="1"><rect x="${st.x}" y="${st.y}" width="${st.w}" height="${st.h}" rx="10" fill="#1e2433"/>` +
@@ -97,10 +131,15 @@ function planSVG(o = {}) {
     const g = geom(t), n = filled(t), sel = o.sel === t.id;
     s += `<g data-table="${t.id}" transform="translate(${t.x} ${t.y})">`;
     const stroke = sel ? '#4f46e5' : '#475569', sw = sel ? 4 : 2;
-    if (t.shape === 'round') s += `<circle r="${g.r}" fill="#f8fafc" stroke="${stroke}" stroke-width="${sw}"/>`;
-    else s += `<rect x="${-g.bw / 2}" y="${-g.bh / 2}" width="${g.bw}" height="${g.bh}" rx="8" fill="#f8fafc" stroke="${stroke}" stroke-width="${sw}"/>`;
-    s += `<text y="${o.mode === 4 || !live ? 2 : 8}" text-anchor="middle" font-size="${t.no > 99 ? 20 : 26}" font-weight="800" fill="#1e2433" ${font}>${t.no}</text>`;
-    if (!live || o.mode === 4) s += `<text y="20" text-anchor="middle" font-size="12" fill="${n === t.seats ? '#16a34a' : '#6b7388'}" ${font}>${n}/${t.seats}</text>`;
+    const bd = g.body, at = `class="tb" fill="#f8fafc" stroke="${stroke}" stroke-width="${sw}"`;
+    s += `<g transform="rotate(${g.rot})">` +
+      (bd.type === 'round' ? `<circle r="${bd.r}" ${at}/>` :
+        bd.type === 'oval' ? `<ellipse rx="${bd.rx}" ry="${bd.ry}" ${at}/>` :
+        bd.type === 'half' ? `<path d="M ${-bd.r} 0 A ${bd.r} ${bd.r} 0 0 1 ${bd.r} 0 Z" ${at}/>` :
+        `<rect x="${-bd.w / 2}" y="${-bd.h / 2}" width="${bd.w}" height="${bd.h}" rx="8" ${at}/>`) + `</g>`;
+    const ly = g.label.y, two = o.mode === 4 || !live;
+    s += `<text x="${g.label.x}" y="${ly + (two ? 2 : 8)}" text-anchor="middle" font-size="${t.no > 99 ? 20 : 26}" font-weight="800" fill="#1e2433" ${font}>${t.no}</text>`;
+    if (two) s += `<text x="${g.label.x}" y="${ly + 20}" text-anchor="middle" font-size="12" fill="${n === t.seats ? '#16a34a' : '#6b7388'}" ${font}>${n}/${t.seats}</text>`;
     g.seats.forEach((p, i) => {
       const gid = S.assign[t.id + ':' + i], gu = gid && guest(gid);
       const dim = gu && o.dim && filterOn() && !matches(gu);
@@ -146,9 +185,9 @@ function view1() {
   const dups = {}; S.tables.forEach(t => dups[t.no] = (dups[t.no] || 0) + 1);
   const rows = sortedTables().map(t => `<div class="trow ${dups[t.no] > 1 ? 'dup' : ''}">
     <input class="no" type="number" min="1" value="${t.no}" data-chg="tbl" data-f="no" data-id="${t.id}" title="Masa numarası">
-    <select data-chg="tbl" data-f="shape" data-id="${t.id}"><option value="round"${t.shape === 'round' ? ' selected' : ''}>Yuvarlak</option><option value="rect"${t.shape === 'rect' ? ' selected' : ''}>Dikdörtgen</option></select>
-    <input type="number" min="1" max="24" value="${t.seats}" data-chg="tbl" data-f="seats" data-id="${t.id}" title="Kişi sayısı">
-    ${t.shape === 'rect' ? `<button class="x" data-act="rot" data-id="${t.id}" title="Döndür">↻</button>` : '<span></span>'}
+    <select data-chg="tbl" data-f="shape" data-id="${t.id}">${shapeOptions(t.shape)}</select>
+    <input type="number" min="1" max="${MAXSEAT}" value="${t.seats}" data-chg="tbl" data-f="seats" data-id="${t.id}" title="Kişi sayısı">
+    ${t.shape !== 'round' ?`<button class="x" data-act="rot" data-id="${t.id}" title="Döndür">↻</button>` : '<span></span>'}
     <button class="x" data-act="delTable" data-id="${t.id}" title="Sil">×</button></div>`).join('');
   const total = S.tables.reduce((a, t) => a + t.seats, 0);
   return `<div class="split"><aside class="side">
@@ -157,14 +196,32 @@ function view1() {
       <label>Yükseklik<input type="number" min="30" max="300" value="${S.stage.h}" data-chg="stage" data-f="h"></label></div>
       <label class="fld">Yazı<input value="${esc(S.stage.label)}" data-chg="stageLabel"></label></section>
     <section class="card"><h3>Masa ekle</h3>
-      <div class="row"><label>Şekil<select data-chg="newopt" data-f="shape"><option value="round"${UI.shape === 'round' ? ' selected' : ''}>Yuvarlak</option><option value="rect"${UI.shape === 'rect' ? ' selected' : ''}>Dikdörtgen</option></select></label>
-      <label>Kişi<input type="number" min="1" max="24" value="${UI.seats}" data-chg="newopt" data-f="seats"></label>
+      <div class="tiles">${Object.keys(SHAPES).map(k => `<div class="tile ${UI.shape === k ? 'on' : ''}" data-tile="${k}" title="Seç veya plana sürükle">${shapeIcon(k)}<span>${SHAPES[k]}</span></div>`).join('')}</div>
+      <p class="hint" style="margin:6px 0 10px">Şekli tıklayıp seçin ya da doğrudan plana sürükleyin.</p>
+      <div class="row"><label>Kişi<input type="number" min="1" max="${MAXSEAT}" value="${UI.seats}" data-chg="newopt" data-f="seats"></label>
       <label>Adet<input type="number" min="1" max="50" value="${UI.count}" data-chg="newopt" data-f="count"></label></div>
-      <button class="btn wide" data-act="addTables">Masa ekle</button></section>
+      <button class="btn wide" data-act="addTables">${SHAPES[UI.shape]} masa ekle</button></section>
     <section class="card"><h3>Masalar · ${S.tables.length} masa · ${total} kişilik</h3>
       ${S.tables.length ? `<button class="btn ghost sm" data-act="renumber">Konuma göre yeniden numarala</button><div class="tlist">${rows}</div>` : '<div class="empty">Henüz masa yok.</div>'}</section>
-  </aside><div class="canvasWrap"><div class="planbox">${planSVG({ live: true, mode: 1 })}</div>
-  <p class="hint">Masaları ve sahneyi sürükleyerek yerleştirin. Dikdörtgen masalar ↻ ile dikey/yatay olur.</p></div></div>`;
+  </aside><div class="canvasWrap">${zoomBar()}<div class="planbox">${planSVG({ live: true, mode: 1 })}</div>
+  <p class="hint">Masaları ve sahneyi sürükleyerek yerleştirin; masalar üst üste binemez. Yuvarlak dışındaki masalar ↻ ile döner.</p></div></div>`;
+}
+
+const shapeOptions = sel => Object.keys(SHAPES).map(k => `<option value="${k}"${k === sel ? ' selected' : ''}>${SHAPES[k]}</option>`).join('');
+function shapeIcon(k) {
+  const a = 'fill="#f8fafc" stroke="#475569" stroke-width="2"', d = (x, y) => `<circle cx="${x}" cy="${y}" r="3.5" fill="#94a3b8"/>`;
+  const body = {
+    round: `<circle cx="28" cy="20" r="11" ${a}/>${d(28, 5)}${d(43, 20)}${d(28, 35)}${d(13, 20)}`,
+    square: `<rect x="18" y="10" width="20" height="20" rx="3" ${a}/>${d(28, 5)}${d(28, 35)}${d(13, 20)}${d(43, 20)}`,
+    rect: `<rect x="12" y="13" width="32" height="14" rx="3" ${a}/>${d(20, 8)}${d(36, 8)}${d(20, 32)}${d(36, 32)}`,
+    oval: `<ellipse cx="28" cy="20" rx="16" ry="9" ${a}/>${d(28, 7)}${d(46, 20)}${d(28, 33)}${d(10, 20)}`,
+    half: `<path d="M 14 28 A 14 14 0 0 1 42 28 Z" ${a}/>${d(11, 20)}${d(28, 9)}${d(45, 20)}`,
+    banquet: `<rect x="10" y="14" width="36" height="12" rx="3" ${a}/>${d(18, 9)}${d(28, 9)}${d(38, 9)}${d(18, 31)}${d(28, 31)}${d(38, 31)}${d(4, 20)}${d(52, 20)}`,
+  }[k];
+  return `<svg viewBox="0 0 56 40" width="56" height="40">${body}</svg>`;
+}
+function zoomBar() {
+  return `<div class="zoombar"><button class="x" data-act="zoomOut" title="Uzaklaştır">−</button><span id="zlabel">${Math.round(UI.zoom * 100)}%</span><button class="x" data-act="zoomIn" title="Yakınlaştır">+</button><button class="btn ghost sm" data-act="zoomFit">Sığdır</button></div>`;
 }
 
 function guestRows() {
@@ -225,7 +282,7 @@ function view4() {
     <section class="card"><div class="stats"><div><b>${S.guests.length}</b><span>Misafir</span></div><div><b>${placed}</b><span>Yerleşen</span></div><div><b>${seatsTotal - placed}</b><span>Boş koltuk</span></div></div></section>
     <section class="card"><h3>Misafirler — koltuğa sürükleyin</h3>${filterBar()}</section>
     <div class="glist" id="glist" style="flex:1;min-height:160px">${listHTML(true)}</div>${box}
-  </aside><div class="canvasWrap"><div class="planbox" id="planWrap">${planSVG({ live: true, mode: 4, sel: UI.sel, dim: true })}</div>
+  </aside><div class="canvasWrap">${zoomBar()}<div class="planbox" id="planWrap">${planSVG({ live: true, mode: 4, sel: UI.sel, dim: true })}</div>
   <p class="hint">Misafiri bir koltuğa bırakın. Yerleşmiş birini başka koltuğa sürüklerseniz yer değiştirir; plan dışına bırakırsanız (veya çift tıklarsanız) masadan çıkar.</p></div></div>`;
 }
 
@@ -263,14 +320,42 @@ function render() {
 function commit() { save(); render(); }
 
 /* ---------- Eylemler ---------- */
-function addTables() {
-  const n = clamp(+UI.count || 1, 1, 50), seats = clamp(+UI.seats || 1, 1, 24);
-  for (let i = 0; i < n; i++) {
-    const t = { id: uid(), no: Math.max(0, ...S.tables.map(t => t.no)) + 1, shape: UI.shape, seats, rot: 0, x: 0, y: 0 };
-    Object.assign(t, findSpot(t)); S.tables.push(t);
-  }
-  commit();
+function newTable() {
+  return { id: uid(), no: Math.max(0, ...S.tables.map(t => t.no)) + 1, shape: UI.shape, seats: clamp(+UI.seats || 1, 1, MAXSEAT), rot: 0, x: 0, y: 0 };
 }
+function addTables() {
+  const n = clamp(+UI.count || 1, 1, 50); let added = 0;
+  for (let i = 0; i < n; i++) {
+    const t = newTable(), p = firstSpot(t);
+    if (!p) { toast('Planda boş yer kalmadı'); break; }
+    Object.assign(t, p); S.tables.push(t); added++;
+  }
+  if (added) commit();
+}
+function addTableAt(x, y) {
+  const t = newTable(), p = nearestSpot(t, Math.round(x / 10) * 10, Math.round(y / 10) * 10);
+  if (!p) { toast('Planda boş yer yok'); return; }
+  Object.assign(t, p); S.tables.push(t); UI.sel = null; commit();
+}
+// Şekil/kişi/dönüş değişince çakışma olursa en yakın boş yere kaydırır, yer yoksa geri alır
+function reshape(t, mutate) {
+  const old = { shape: t.shape, seats: t.seats, rot: t.rot, x: t.x, y: t.y };
+  mutate();
+  if (!tableFits(t, t.x, t.y)) {
+    const p = nearestSpot(t, t.x, t.y);
+    if (p) { t.x = p.x; t.y = p.y; } else { Object.assign(t, old); toast('Bu değişiklik için planda yer yok'); return; }
+  }
+  const r = trimSeats(t); if (r) toast(r + ' misafir yerleşimden çıkarıldı');
+}
+const setZoom = (z, ax, ay) => {
+  const wrap = $('.canvasWrap'), svg = $('#plan'); if (!wrap || !svg) return;
+  const old = UI.zoom; UI.zoom = clamp(Math.round(z * 100) / 100, .3, 3);
+  const r = wrap.getBoundingClientRect(), px = (ax ?? r.left + r.width / 2) - r.left, py = (ay ?? r.top + r.height / 2) - r.top;
+  const fx = (wrap.scrollLeft + px) / old, fy = (wrap.scrollTop + py) / old;
+  svg.style.width = UI.zoom * 100 + '%';
+  wrap.scrollLeft = fx * UI.zoom - px; wrap.scrollTop = fy * UI.zoom - py;
+  const l = $('#zlabel'); if (l) l.textContent = Math.round(UI.zoom * 100) + '%';
+};
 function trimSeats(t) { let r = 0; for (const k of Object.keys(S.assign)) { const p = parseKey(k); if (p.tid === t.id && p.idx >= t.seats) { delete S.assign[k]; r++; } } return r; }
 function category(name) {
   name = name.trim(); if (!name) return '';
@@ -305,7 +390,10 @@ const act = {
   step(el) { S.step = +el.dataset.n; save(); render(); window.scrollTo(0, 0); },
   addTables,
   delTable(el) { const t = tbl(el.dataset.id); for (const k of Object.keys(S.assign)) if (parseKey(k).tid === t.id) delete S.assign[k]; S.tables = S.tables.filter(x => x !== t); commit(); },
-  rot(el) { const t = tbl(el.dataset.id); t.rot = t.rot === 90 ? 0 : 90; commit(); },
+  rot(el) { const t = tbl(el.dataset.id); reshape(t, () => { t.rot = ((t.rot || 0) + 90) % 360; }); commit(); },
+  zoomIn() { setZoom(UI.zoom * 1.25); },
+  zoomOut() { setZoom(UI.zoom / 1.25); },
+  zoomFit() { setZoom(1); const w = $('.canvasWrap'); if (w) { w.scrollLeft = 0; w.scrollTop = 0; } },
   renumber() { const rows = [...S.tables].sort((a, b) => Math.round(a.y / 120) - Math.round(b.y / 120) || a.x - b.x); rows.forEach((t, i) => t.no = i + 1); commit(); },
   bulkAdd() { const v = $('#bulk').value; const n = importRows(v); UI.bulkErr = n ? '' : 'Eklenecek satır bulunamadı.'; if (n) toast(n + ' misafir eklendi'); commit(); },
   delGuest(el) { const id = el.dataset.id; for (const [k, g] of Object.entries(S.assign)) if (g === id) delete S.assign[k]; S.guests = S.guests.filter(g => g.id !== id); commit(); },
@@ -318,14 +406,18 @@ const act = {
 };
 const chg = {
   event(el) { S.event = el.value; save(); },
-  stage(el) { const f = el.dataset.f; S.stage[f] = clamp(+el.value || S.stage[f], f === 'w' ? 100 : 30, f === 'w' ? 1500 : 300); commit(); },
+  stage(el) {
+    const f = el.dataset.f, st = S.stage, v = clamp(+el.value || st[f], f === 'w' ? 100 : 30, f === 'w' ? W : 300);
+    if (stageFits(st.x, st.y, { ...st, [f]: v })) st[f] = v; else toast('Sahne masalarla çakışıyor veya plana sığmıyor');
+    commit();
+  },
   stageLabel(el) { S.stage.label = el.value; save(); },
   newopt(el) { UI[el.dataset.f] = el.dataset.f === 'shape' ? el.value : +el.value; },
   tbl(el) {
     const t = tbl(el.dataset.id), f = el.dataset.f;
     if (f === 'no') t.no = Math.max(1, parseInt(el.value) || t.no);
-    else if (f === 'shape') t.shape = el.value;
-    else if (f === 'seats') { t.seats = clamp(parseInt(el.value) || t.seats, 1, 24); const r = trimSeats(t); if (r) toast(r + ' misafir yerleşimden çıkarıldı'); }
+    else if (f === 'shape') reshape(t, () => { t.shape = el.value; });
+    else if (f === 'seats') reshape(t, () => { t.seats = clamp(parseInt(el.value) || t.seats, 1, MAXSEAT); });
     commit();
   },
   guest(el) { const g = guest(el.dataset.id), f = el.dataset.f; g[f] = f === 'cat' ? el.value : el.value.trim(); if (f === 'name' && !g.name) g.name = '?'; save(); if (f === 'cat') render(); },
@@ -358,6 +450,10 @@ function refreshResults() {
   const fc = $('#fcount'); if (fc) fc.textContent = `(${S.guests.filter(matches).length} / ${S.guests.length})`;
   const pw = $('#planWrap'); if (pw) pw.innerHTML = planSVG({ live: true, mode: 4, sel: UI.sel, dim: true });
 }
+document.addEventListener('wheel', e => {
+  if (!(e.ctrlKey || e.metaKey) || !$('#plan') || !e.target.closest('.canvasWrap')) return;
+  e.preventDefault(); setZoom(UI.zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1), e.clientX, e.clientY);
+}, { passive: false });
 document.addEventListener('dblclick', e => {
   const s = e.target.closest('[data-seat]'); if (!s || S.step !== 4) return;
   if (S.assign[s.dataset.seat]) { delete S.assign[s.dataset.seat]; commit(); }
@@ -370,11 +466,13 @@ let drag = null;
 document.addEventListener('pointerdown', e => {
   if (e.button !== 0) return;
   const plan = $('#plan');
+  const tile = S.step === 1 && e.target.closest('[data-tile]');
+  if (tile) { drag = { kind: 'tile', shape: tile.dataset.tile, sx: e.clientX, sy: e.clientY }; e.preventDefault(); return; }
   if (S.step === 1 && plan && plan.contains(e.target)) {
     const tg = e.target.closest('[data-table]'), sg = e.target.closest('[data-stage]');
     if (!tg && !sg) return;
     const obj = tg ? tbl(tg.dataset.table) : S.stage, p = svgPoint(e);
-    drag = { kind: 'move', obj, el: tg || sg, dx: p.x - obj.x, dy: p.y - obj.y, isStage: !tg };
+    drag = { kind: 'move', obj, el: tg || sg, dx: p.x - obj.x, dy: p.y - obj.y, isStage: !tg, g: tg ? geom(obj) : null };
     e.preventDefault(); return;
   }
   if (S.step === 4) {
@@ -390,10 +488,21 @@ document.addEventListener('pointerdown', e => {
 document.addEventListener('pointermove', e => {
   if (!drag) return;
   if (drag.kind === 'move') {
-    const p = svgPoint(e), o = drag.obj;
-    o.x = clamp(Math.round((p.x - drag.dx) / 10) * 10, 0, W); o.y = clamp(Math.round((p.y - drag.dy) / 10) * 10, 0, H);
+    const p = svgPoint(e), o = drag.obj, nx = Math.round((p.x - drag.dx) / 10) * 10, ny = Math.round((p.y - drag.dy) / 10) * 10;
+    const fits = drag.isStage ? (x, y) => stageFits(x, y) : (x, y) => tableFits(o, x, y, drag.g);
+    // Çakışma varsa engellenen eksende dur, serbest eksende kay
+    const pos = [[nx, ny], [nx, o.y], [o.x, ny]].find(([x, y]) => fits(x, y));
+    drag.el.classList.toggle('blocked', !pos || pos[0] !== nx || pos[1] !== ny);
+    if (!pos) return;
+    o.x = pos[0]; o.y = pos[1];
     if (drag.isStage) { drag.el.firstElementChild.setAttribute('x', o.x); drag.el.firstElementChild.setAttribute('y', o.y); drag.el.lastElementChild.setAttribute('x', o.x + o.w / 2); drag.el.lastElementChild.setAttribute('y', o.y + o.h / 2 + 7); }
     else drag.el.setAttribute('transform', `translate(${o.x} ${o.y})`);
+    return;
+  }
+  if (drag.kind === 'tile') {
+    if (!drag.started && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 5) return;
+    if (!drag.started) { drag.started = true; drag.ghost = document.createElement('div'); drag.ghost.className = 'ghost-drag'; drag.ghost.textContent = SHAPES[drag.shape] + ' masa'; document.body.appendChild(drag.ghost); }
+    drag.ghost.style.left = e.clientX + 'px'; drag.ghost.style.top = e.clientY + 'px';
     return;
   }
   if (!drag.started && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 5) return;
@@ -405,6 +514,16 @@ document.addEventListener('pointermove', e => {
 function endDrag(e, cancel) {
   if (!drag) return; const d = drag; drag = null;
   if (d.kind === 'move') { commit(); return; }
+  if (d.kind === 'tile') {
+    if (d.ghost) d.ghost.remove();
+    if (cancel) return;
+    if (!d.started) { UI.shape = d.shape; render(); return; }           // tıklama: şekli seç
+    const plan = $('#plan'), r = plan && plan.getBoundingClientRect();
+    if (r && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) {
+      UI.shape = d.shape; const p = svgPoint(e); addTableAt(p.x, p.y);
+    }
+    return;
+  }
   document.querySelectorAll('.seat.hot').forEach(n => n.classList.remove('hot'));
   if (d.ghost) d.ghost.remove();
   if (cancel) return;

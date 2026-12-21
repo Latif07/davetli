@@ -114,3 +114,15 @@ table.gt input:hover,table.gt select:hover{border-color:var(--line)}
   .pbreak{page-break-after:always}
   #printArea .cardsGrid{grid-template-columns:repeat(4,1fr)}
 }
+
+/* masa şekli seçici, zoom, çakışma */
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.tile{display:flex;flex-direction:column;align-items:center;gap:2px;border:1px solid var(--line);border-radius:8px;padding:6px 2px 4px;background:#fff;cursor:grab;user-select:none;font-size:11px;color:var(--mute);text-align:center}
+.tile:hover{border-color:var(--acc)}
+.tile.on{border-color:var(--acc);background:#eef2ff;color:var(--acc);font-weight:600}
+.zoombar{position:sticky;top:0;z-index:5;float:right;display:flex;align-items:center;gap:4px;background:#fff;border:1px solid var(--line);border-radius:999px;padding:3px 8px;margin:0 0 8px 8px;box-shadow:0 1px 4px rgba(0,0,0,.08)}
+.zoombar .x{font-size:20px;width:28px}
+.zoombar span{min-width:44px;text-align:center;font-weight:600;font-variant-numeric:tabular-nums}
+.planbox{clear:both}
+.blocked .tb{stroke:#dc2626!important;fill:#fee2e2!important}
+.blocked rect[rx="10"]{fill:#b91c1c}
