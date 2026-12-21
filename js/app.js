@@ -1,0 +1,467 @@
+'use strict';
+/* Oturma Planı — derleme gerektirmeyen tek sayfa uygulama */
+
+const W = 1200, H = 800;
+const KEY = 'oturma-plani-v1';
+const PALETTE = ['#c0392b', '#2563eb', '#d97706', '#9333ea', '#0d9488', '#64748b', '#db2777', '#65a30d', '#0891b2', '#7c3aed'];
+const STEPS = ['Masalar', 'Misafirler', 'Filtre', 'Yerleştir', 'Dışa aktar'];
+
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const uid = () => Math.random().toString(36).slice(2, 9);
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+/* ---------- Durum ---------- */
+function freshState() {
+  const cats = ['Siyasetçi', 'Akademisyen', 'İş insanı', 'Sanatçı', 'Basın', 'Diğer']
+    .map((name, i) => ({ id: uid(), name, color: PALETTE[i] }));
+  return { v: 1, event: 'Etkinlik Oturma Planı', step: 1, stage: { x: 350, y: 20, w: 500, h: 70, label: 'SAHNE' }, tables: [], guests: [], cats, assign: {} };
+}
+function load() {
+  try { const s = JSON.parse(localStorage.getItem(KEY)); return s && s.tables ? s : null; } catch { return null; }
+}
+let S = load() || freshState();
+let saveT;
+function save() { clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { } }, 150); }
+
+const F = { q: '', cats: new Set(), status: 'all' };      // filtre (kaydedilmez)
+const UI = { shape: 'round', seats: 10, count: 1, sel: null, bulkErr: '' };
+
+/* ---------- Yardımcılar ---------- */
+const tbl = id => S.tables.find(t => t.id === id);
+const guest = id => S.guests.find(g => g.id === id);
+const cat = id => S.cats.find(c => c.id === id);
+const catColor = g => (cat(g.cat) || {}).color || '#64748b';
+const catName = g => (cat(g.cat) || {}).name || 'Kategorisiz';
+const parseKey = k => { const [t, i] = k.split(':'); return { tid: t, idx: +i }; };
+const sortedTables = () => [...S.tables].sort((a, b) => a.no - b.no);
+
+function seatOfMap() { const m = {}; for (const [k, gid] of Object.entries(S.assign)) m[gid] = k; return m; }
+function labelOfKey(k) { const { tid, idx } = parseKey(k); const t = tbl(tid); return t ? `Masa ${t.no}` + (idx >= 0 ? '' : '') : ''; }
+function filled(t) { let n = 0; for (let i = 0; i < t.seats; i++) if (S.assign[t.id + ':' + i]) n++; return n; }
+function initials(name) {
+  const p = name.trim().split(/\s+/).filter(Boolean);
+  if (!p.length) return '?';
+  return (p[0][0] + (p.length > 1 ? p[p.length - 1][0] : '')).toLocaleUpperCase('tr');
+}
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 2400); }
+
+/* ---------- Geometri ---------- */
+function geom(t) {
+  const n = t.seats; let seats = [];
+  if (t.shape === 'round') {
+    const r = Math.max(36, Math.round(n * 5.8 - 16)), R = r + 22;
+    for (let i = 0; i < n; i++) { const a = -Math.PI / 2 + i * 2 * Math.PI / n; seats.push({ x: Math.cos(a) * R, y: Math.sin(a) * R }); }
+    return { r, hw: R + 16, hh: R + 16, seats };
+  }
+  const top = Math.ceil(n / 2), bot = n - top, L = Math.max(top, 1) * 40 + 20, Wd = 60;
+  const row = (k, y) => { for (let i = 0; i < k; i++) seats.push({ x: -L / 2 + (i + .5) * L / k, y }); };
+  row(top, -(Wd / 2 + 22)); row(bot, Wd / 2 + 22);
+  let bw = L, bh = Wd;
+  if (t.rot === 90) { seats = seats.map(s => ({ x: -s.y, y: s.x })); [bw, bh] = [bh, bw]; }
+  const hw = Math.max(bw / 2, ...seats.map(s => Math.abs(s.x) + 16)), hh = Math.max(bh / 2, ...seats.map(s => Math.abs(s.y) + 16));
+  return { bw, bh, hw, hh, seats };
+}
+function bbox(t) { const g = geom(t); return { x0: t.x - g.hw, y0: t.y - g.hh, x1: t.x + g.hw, y1: t.y + g.hh }; }
+function findSpot(t) {
+  const g = geom(t), st = S.stage, others = S.tables.map(bbox).concat([{ x0: st.x - 10, y0: st.y - 10, x1: st.x + st.w + 10, y1: st.y + st.h + 10 }]);
+  for (let y = st.y + st.h + 30 + g.hh; y < H - g.hh; y += 20)
+    for (let x = g.hw + 10; x < W - g.hw; x += 20) {
+      const b = { x0: x - g.hw - 8, y0: y - g.hh - 8, x1: x + g.hw + 8, y1: y + g.hh + 8 };
+      if (!others.some(o => b.x0 < o.x1 && b.x1 > o.x0 && b.y0 < o.y1 && b.y1 > o.y0)) return { x, y };
+    }
+  return { x: W / 2, y: H / 2 };
+}
+
+/* ---------- Filtre ---------- */
+const filterOn = () => !!(F.q || F.cats.size || F.status !== 'all');
+function matches(g) {
+  if (F.q) { const q = F.q.toLocaleLowerCase('tr'); if (!(g.name + ' ' + g.title).toLocaleLowerCase('tr').includes(q)) return false; }
+  if (F.cats.size && !F.cats.has(g.cat || '_')) return false;
+  if (F.status !== 'all') { const placed = !!seatOfMap()[g.id]; if ((F.status === 'placed') !== placed) return false; }
+  return true;
+}
+
+/* ---------- Plan (SVG) ---------- */
+function planSVG(o = {}) {
+  const live = !!o.live, sm = seatOfMap(), st = S.stage;
+  const vb = o.vb || [0, 0, W, H];
+  const font = 'font-family="system-ui,Segoe UI,Arial,sans-serif"';
+  let s = live
+    ? `<svg id="plan" viewBox="${vb.join(' ')}" xmlns="http://www.w3.org/2000/svg">`
+    : `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb.join(' ')}" width="${vb[2]}" height="${vb[3]}">` + `<rect x="${vb[0]}" y="${vb[1]}" width="${vb[2]}" height="${vb[3]}" fill="#fff"/>`;
+  if (o.title) s += `<text x="${vb[0] + vb[2] / 2}" y="${vb[1] + 34}" text-anchor="middle" font-size="26" font-weight="700" fill="#1e2433" ${font}>${esc(o.title)}</text>`;
+  s += `<g data-stage="1"><rect x="${st.x}" y="${st.y}" width="${st.w}" height="${st.h}" rx="10" fill="#1e2433"/>` +
+    `<text x="${st.x + st.w / 2}" y="${st.y + st.h / 2 + 7}" text-anchor="middle" font-size="22" font-weight="700" letter-spacing="6" fill="#fff" ${font}>${esc(st.label)}</text></g>`;
+  for (const t of S.tables) {
+    const g = geom(t), n = filled(t), sel = o.sel === t.id;
+    s += `<g data-table="${t.id}" transform="translate(${t.x} ${t.y})">`;
+    const stroke = sel ? '#4f46e5' : '#475569', sw = sel ? 4 : 2;
+    if (t.shape === 'round') s += `<circle r="${g.r}" fill="#f8fafc" stroke="${stroke}" stroke-width="${sw}"/>`;
+    else s += `<rect x="${-g.bw / 2}" y="${-g.bh / 2}" width="${g.bw}" height="${g.bh}" rx="8" fill="#f8fafc" stroke="${stroke}" stroke-width="${sw}"/>`;
+    s += `<text y="${o.mode === 4 || !live ? 2 : 8}" text-anchor="middle" font-size="${t.no > 99 ? 20 : 26}" font-weight="800" fill="#1e2433" ${font}>${t.no}</text>`;
+    if (!live || o.mode === 4) s += `<text y="20" text-anchor="middle" font-size="12" fill="${n === t.seats ? '#16a34a' : '#6b7388'}" ${font}>${n}/${t.seats}</text>`;
+    g.seats.forEach((p, i) => {
+      const gid = S.assign[t.id + ':' + i], gu = gid && guest(gid);
+      const dim = gu && o.dim && filterOn() && !matches(gu);
+      s += `<g class="seat" data-seat="${t.id}:${i}"${dim ? ' opacity=".25"' : ''}>` +
+        (gu ? `<title>${esc(gu.name)}${gu.title ? ' — ' + esc(gu.title) : ''}</title>` : '') +
+        `<circle cx="${p.x}" cy="${p.y}" r="16" fill="${gu ? catColor(gu) : '#fff'}" stroke="${gu ? '#fff' : '#94a3b8'}" stroke-width="${gu ? 2 : 2}"${gu ? '' : ' stroke-dasharray="4 3"'}/>` +
+        (gu ? `<text x="${p.x}" y="${p.y + 4}" text-anchor="middle" font-size="11" font-weight="700" fill="#fff" ${font}>${esc(initials(gu.name))}</text>` : '') + `</g>`;
+    });
+    s += `</g>`;
+  }
+  return s + '</svg>';
+}
+function contentBounds() {
+  const st = S.stage; let x0 = st.x, y0 = st.y, x1 = st.x + st.w, y1 = st.y + st.h;
+  for (const t of S.tables) { const b = bbox(t); x0 = Math.min(x0, b.x0); y0 = Math.min(y0, b.y0); x1 = Math.max(x1, b.x1); y1 = Math.max(y1, b.y1); }
+  return [Math.floor(x0 - 30), Math.floor(y0 - 70), Math.ceil(x1 - x0 + 60), Math.ceil(y1 - y0 + 100)];
+}
+
+/* ---------- Ortak parçalar ---------- */
+function filterBar() {
+  const counts = {}; S.guests.forEach(g => { const k = g.cat || '_'; counts[k] = (counts[k] || 0) + 1; });
+  const chip = (id, name, color) => `<button class="chip ${F.cats.has(id) ? 'on' : ''}" style="--c:${color}" data-act="fcat" data-id="${id}">${esc(name)}<b>${counts[id] || 0}</b></button>`;
+  return `<div class="filters">
+    <input id="fSearch" data-inp="search" placeholder="İsim veya unvan ara…" value="${esc(F.q)}">
+    <div class="chips">${S.cats.map(c => chip(c.id, c.name, c.color)).join('')}${counts._ ? chip('_', 'Kategorisiz', '#64748b') : ''}</div>
+    <div class="row"><select data-chg="fstatus"><option value="all"${F.status === 'all' ? ' selected' : ''}>Tüm misafirler</option><option value="unplaced"${F.status === 'unplaced' ? ' selected' : ''}>Yerleşmemiş</option><option value="placed"${F.status === 'placed' ? ' selected' : ''}>Yerleşmiş</option></select>
+    ${filterOn() ? '<button class="btn ghost sm" data-act="fclear">Temizle</button>' : ''}</div></div>`;
+}
+function listHTML(draggable) {
+  const sm = seatOfMap(), list = S.guests.filter(matches);
+  if (!S.guests.length) return '<div class="empty">Henüz misafir yok. 2. adımdan ekleyin.</div>';
+  if (!list.length) return '<div class="empty">Filtreyle eşleşen misafir yok.</div>';
+  return list.map(g => {
+    const k = sm[g.id];
+    return `<div class="gchip ${k ? 'done' : ''}" style="--c:${catColor(g)}" ${draggable ? `data-gchip="${g.id}"` : ''}>
+      <div class="grow"><div class="nm">${esc(g.name)}</div><div class="tt">${esc(g.title)}${g.title ? ' · ' : ''}${esc(catName(g))}</div></div>
+      ${k ? `<span class="tag">${labelOfKey(k)}</span>` : ''}</div>`;
+  }).join('');
+}
+
+/* ---------- Görünümler ---------- */
+function view1() {
+  const dups = {}; S.tables.forEach(t => dups[t.no] = (dups[t.no] || 0) + 1);
+  const rows = sortedTables().map(t => `<div class="trow ${dups[t.no] > 1 ? 'dup' : ''}">
+    <input class="no" type="number" min="1" value="${t.no}" data-chg="tbl" data-f="no" data-id="${t.id}" title="Masa numarası">
+    <select data-chg="tbl" data-f="shape" data-id="${t.id}"><option value="round"${t.shape === 'round' ? ' selected' : ''}>Yuvarlak</option><option value="rect"${t.shape === 'rect' ? ' selected' : ''}>Dikdörtgen</option></select>
+    <input type="number" min="1" max="24" value="${t.seats}" data-chg="tbl" data-f="seats" data-id="${t.id}" title="Kişi sayısı">
+    ${t.shape === 'rect' ? `<button class="x" data-act="rot" data-id="${t.id}" title="Döndür">↻</button>` : '<span></span>'}
+    <button class="x" data-act="delTable" data-id="${t.id}" title="Sil">×</button></div>`).join('');
+  const total = S.tables.reduce((a, t) => a + t.seats, 0);
+  return `<div class="split"><aside class="side">
+    <section class="card"><h3>Sahne</h3>
+      <div class="row"><label>Genişlik<input type="number" min="100" max="1500" value="${S.stage.w}" data-chg="stage" data-f="w"></label>
+      <label>Yükseklik<input type="number" min="30" max="300" value="${S.stage.h}" data-chg="stage" data-f="h"></label></div>
+      <label class="fld">Yazı<input value="${esc(S.stage.label)}" data-chg="stageLabel"></label></section>
+    <section class="card"><h3>Masa ekle</h3>
+      <div class="row"><label>Şekil<select data-chg="newopt" data-f="shape"><option value="round"${UI.shape === 'round' ? ' selected' : ''}>Yuvarlak</option><option value="rect"${UI.shape === 'rect' ? ' selected' : ''}>Dikdörtgen</option></select></label>
+      <label>Kişi<input type="number" min="1" max="24" value="${UI.seats}" data-chg="newopt" data-f="seats"></label>
+      <label>Adet<input type="number" min="1" max="50" value="${UI.count}" data-chg="newopt" data-f="count"></label></div>
+      <button class="btn wide" data-act="addTables">Masa ekle</button></section>
+    <section class="card"><h3>Masalar · ${S.tables.length} masa · ${total} kişilik</h3>
+      ${S.tables.length ? `<button class="btn ghost sm" data-act="renumber">Konuma göre yeniden numarala</button><div class="tlist">${rows}</div>` : '<div class="empty">Henüz masa yok.</div>'}</section>
+  </aside><div class="canvasWrap"><div class="planbox">${planSVG({ live: true, mode: 1 })}</div>
+  <p class="hint">Masaları ve sahneyi sürükleyerek yerleştirin. Dikdörtgen masalar ↻ ile dikey/yatay olur.</p></div></div>`;
+}
+
+function guestRows() {
+  const sm = seatOfMap();
+  return S.guests.map((g, i) => `<tr><td class="n">${i + 1}</td>
+    <td><input value="${esc(g.name)}" data-chg="guest" data-f="name" data-id="${g.id}"></td>
+    <td><input value="${esc(g.title)}" data-chg="guest" data-f="title" data-id="${g.id}"></td>
+    <td><select data-chg="guest" data-f="cat" data-id="${g.id}">${catOptions(g.cat)}</select></td>
+    <td>${sm[g.id] ? `<span class="tag">${labelOfKey(sm[g.id])}</span>` : ''}</td>
+    <td><button class="x" data-act="delGuest" data-id="${g.id}" title="Sil">×</button></td></tr>`).join('');
+}
+const catOptions = sel => `<option value="">Kategorisiz</option>` + S.cats.map(c => `<option value="${c.id}"${c.id === sel ? ' selected' : ''}>${esc(c.name)}</option>`).join('');
+
+function view2() {
+  return `<div class="page"><div class="cols">
+    <div style="display:flex;flex-direction:column;gap:14px">
+    <form class="card" data-submit="addGuest"><h3>Misafir ekle</h3>
+      <label class="fld">Ad Soyad<input id="gName" required autocomplete="off"></label>
+      <label class="fld">Unvan<input id="gTitle" autocomplete="off"></label>
+      <label class="fld">Kategori<select id="gCat">${catOptions('')}</select></label>
+      <button class="btn wide">Ekle</button></form>
+    <section class="card"><h3>Toplu ekle</h3>
+      <p class="hint" style="margin-top:0">Her satıra bir misafir: <b>Ad Soyad; Unvan; Kategori</b> (Excel'den yapıştırabilirsiniz).</p>
+      <textarea id="bulk" placeholder="Ayşe Yılmaz; Milletvekili; Siyasetçi&#10;Prof. Dr. Ali Kaya; Rektör; Akademisyen"></textarea>
+      ${UI.bulkErr ? `<div class="warn">${esc(UI.bulkErr)}</div>` : ''}
+      <div class="btns" style="margin-top:8px"><button class="btn" data-act="bulkAdd">Listeye ekle</button>
+      <label class="btn ghost" style="cursor:pointer">CSV içe aktar<input type="file" accept=".csv,.txt" data-chg="csv" hidden></label></div></section>
+    </div>
+    <section class="card"><h3>Misafirler (${S.guests.length})</h3>
+      ${S.guests.length ? `<table class="gt"><thead><tr><th></th><th>Ad Soyad</th><th>Unvan</th><th>Kategori</th><th>Masa</th><th></th></tr></thead><tbody>${guestRows()}</tbody></table>` : '<div class="empty">Liste boş.</div>'}
+    </section></div></div>`;
+}
+
+function view3() {
+  const counts = {}; S.guests.forEach(g => counts[g.cat] = (counts[g.cat] || 0) + 1);
+  const cats = S.cats.map(c => `<div class="catrow"><input type="color" value="${c.color}" data-chg="catcolor" data-id="${c.id}">
+    <input value="${esc(c.name)}" data-chg="catname" data-id="${c.id}"><span class="tag">${counts[c.id] || 0}</span>
+    <button class="x" data-act="delCat" data-id="${c.id}" title="Sil">×</button></div>`).join('');
+  return `<div class="page"><div class="cols">
+    <div style="display:flex;flex-direction:column;gap:14px">
+    <section class="card"><h3>Filtrele</h3>${filterBar()}</section>
+    <section class="card"><h3>Kategoriler</h3>${cats}
+      <form class="row" data-submit="addCat"><input id="newCat" placeholder="Yeni kategori" required><button class="btn sm">Ekle</button></form></section>
+    </div>
+    <section class="card"><h3>Sonuç <span id="fcount">(${S.guests.filter(matches).length} / ${S.guests.length})</span></h3>
+      <div class="glist" id="glist" style="max-height:none">${listHTML(false)}</div></section></div></div>`;
+}
+
+function view4() {
+  const sm = seatOfMap(), placed = Object.keys(sm).length, seatsTotal = S.tables.reduce((a, t) => a + t.seats, 0);
+  const st = tbl(UI.sel);
+  let box = '';
+  if (st) {
+    const occ = []; for (let i = 0; i < st.seats; i++) { const gu = guest(S.assign[st.id + ':' + i]); if (gu) occ.push(gu); }
+    box = `<section class="card tbox"><h3>Masa ${st.no} · ${occ.length}/${st.seats}</h3>${occ.length ? '<ol>' + occ.map(g => `<li>${esc(g.name)} <button class="x" data-act="unassign" data-id="${g.id}" title="Masadan çıkar">×</button></li>`).join('') + '</ol>' : '<div class="hint" style="margin:0">Boş masa.</div>'}</section>`;
+  }
+  return `<div class="split"><aside class="side">
+    <section class="card"><div class="stats"><div><b>${S.guests.length}</b><span>Misafir</span></div><div><b>${placed}</b><span>Yerleşen</span></div><div><b>${seatsTotal - placed}</b><span>Boş koltuk</span></div></div></section>
+    <section class="card"><h3>Misafirler — koltuğa sürükleyin</h3>${filterBar()}</section>
+    <div class="glist" id="glist" style="flex:1;min-height:160px">${listHTML(true)}</div>${box}
+  </aside><div class="canvasWrap"><div class="planbox" id="planWrap">${planSVG({ live: true, mode: 4, sel: UI.sel, dim: true })}</div>
+  <p class="hint">Misafiri bir koltuğa bırakın. Yerleşmiş birini başka koltuğa sürüklerseniz yer değiştirir; plan dışına bırakırsanız (veya çift tıklarsanız) masadan çıkar.</p></div></div>`;
+}
+
+function view5() {
+  const sm = seatOfMap(), un = S.guests.filter(g => !sm[g.id]);
+  const empty = S.tables.reduce((a, t) => a + t.seats - filled(t), 0);
+  const cards = sortedTables().map(t => {
+    const items = []; for (let i = 0; i < t.seats; i++) { const gu = guest(S.assign[t.id + ':' + i]); if (gu) items.push(gu); }
+    return `<div class="tcard"><h4>Masa ${t.no}<small>${items.length}/${t.seats}</small></h4>${items.length ? '<ol>' + items.map(g => `<li>${esc(g.name)}${g.title ? ` <small>${esc(g.title)}</small>` : ''}</li>`).join('') + '</ol>' : '<small>Boş</small>'}</div>`;
+  }).join('');
+  return `<div class="page">
+    ${un.length ? `<div class="warn">${un.length} misafir henüz bir masaya yerleşmedi. ${empty} boş koltuk var.</div>` : ''}
+    <section class="card"><h3>Dışa aktar</h3><div class="btns">
+      <button class="btn" data-act="exPng">Plan görseli (PNG)</button>
+      <button class="btn" data-act="exPrint">Yazdır / PDF</button>
+      <button class="btn ghost" data-act="exCsv">Liste (CSV / Excel)</button>
+      <button class="btn ghost" data-act="exJson">Planı kaydet (JSON)</button>
+      <label class="btn ghost" style="cursor:pointer">Plan yükle (JSON)<input type="file" accept=".json" data-chg="jsonload" hidden></label>
+      <button class="btn ghost danger" data-act="reset">Yeni plan</button></div>
+      <p class="hint" style="margin-bottom:0">PDF için "Yazdır" penceresinde hedef olarak “PDF olarak kaydet”i seçin.</p></section>
+    <section class="card"><h3>Plan önizleme</h3>${planSVG({ live: false, vb: contentBounds(), title: S.event }).replace('<svg ', '<svg style="width:100%;height:auto;border:1px solid var(--line);border-radius:8px" ')}</section>
+    <section class="card"><h3>Masa listesi</h3><div class="cardsGrid">${cards || '<div class="empty">Masa yok.</div>'}</div></section></div>`;
+}
+
+/* ---------- Render ---------- */
+function render() {
+  const ae = document.activeElement, id = ae && ae.id, pos = ae && ae.selectionStart;
+  const gl = $('#glist'), sd = $('.side'), gs = gl ? gl.scrollTop : 0, ss = sd ? sd.scrollTop : 0, ws = window.scrollY;
+  $('#stepper').innerHTML = STEPS.map((n, i) => `<button class="step ${S.step === i + 1 ? 'on' : ''}" data-act="step" data-n="${i + 1}"><i>${i + 1}</i>${n}</button>`).join('');
+  $('#view').innerHTML = [null, view1, view2, view3, view4, view5][S.step]();
+  const ev = $('#eventName'); if (document.activeElement !== ev) ev.value = S.event;
+  if ($('#glist')) $('#glist').scrollTop = gs; if ($('.side')) $('.side').scrollTop = ss; window.scrollTo(0, ws);
+  if (id) { const el = document.getElementById(id); if (el && el !== ev) { el.focus(); try { el.setSelectionRange(pos, pos); } catch { } } }
+}
+function commit() { save(); render(); }
+
+/* ---------- Eylemler ---------- */
+function addTables() {
+  const n = clamp(+UI.count || 1, 1, 50), seats = clamp(+UI.seats || 1, 1, 24);
+  for (let i = 0; i < n; i++) {
+    const t = { id: uid(), no: Math.max(0, ...S.tables.map(t => t.no)) + 1, shape: UI.shape, seats, rot: 0, x: 0, y: 0 };
+    Object.assign(t, findSpot(t)); S.tables.push(t);
+  }
+  commit();
+}
+function trimSeats(t) { let r = 0; for (const k of Object.keys(S.assign)) { const p = parseKey(k); if (p.tid === t.id && p.idx >= t.seats) { delete S.assign[k]; r++; } } return r; }
+function category(name) {
+  name = name.trim(); if (!name) return '';
+  let c = S.cats.find(c => c.name.toLocaleLowerCase('tr') === name.toLocaleLowerCase('tr'));
+  if (!c) { c = { id: uid(), name, color: PALETTE[S.cats.length % PALETTE.length] }; S.cats.push(c); }
+  return c.id;
+}
+function parseCSV(text) {
+  const first = text.split(/\r?\n/).find(l => l.trim()) || '';
+  const d = [';', '\t', ','].map(c => [c, first.split(c).length]).sort((a, b) => b[1] - a[1])[0][0];
+  const rows = []; let row = [], cell = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) { if (ch === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += ch; }
+    else if (ch === '"') q = true;
+    else if (ch === d) { row.push(cell); cell = ''; }
+    else if (ch === '\n' || ch === '\r') { if (ch === '\r' && text[i + 1] === '\n') i++; row.push(cell); rows.push(row); row = []; cell = ''; }
+    else cell += ch;
+  }
+  row.push(cell); rows.push(row);
+  return rows.map(r => r.map(c => c.trim())).filter(r => r.some(Boolean));
+}
+function importRows(text) {
+  let rows = parseCSV(text);
+  if (rows.length && /^(ad|ad soyad|isim|name)$/i.test(rows[0][0])) rows = rows.slice(1);
+  let n = 0;
+  for (const r of rows) { if (!r[0]) continue; S.guests.push({ id: uid(), name: r[0], title: r[1] || '', cat: category(r[2] || '') }); n++; }
+  return n;
+}
+
+const act = {
+  step(el) { S.step = +el.dataset.n; save(); render(); window.scrollTo(0, 0); },
+  addTables,
+  delTable(el) { const t = tbl(el.dataset.id); for (const k of Object.keys(S.assign)) if (parseKey(k).tid === t.id) delete S.assign[k]; S.tables = S.tables.filter(x => x !== t); commit(); },
+  rot(el) { const t = tbl(el.dataset.id); t.rot = t.rot === 90 ? 0 : 90; commit(); },
+  renumber() { const rows = [...S.tables].sort((a, b) => Math.round(a.y / 120) - Math.round(b.y / 120) || a.x - b.x); rows.forEach((t, i) => t.no = i + 1); commit(); },
+  bulkAdd() { const v = $('#bulk').value; const n = importRows(v); UI.bulkErr = n ? '' : 'Eklenecek satır bulunamadı.'; if (n) toast(n + ' misafir eklendi'); commit(); },
+  delGuest(el) { const id = el.dataset.id; for (const [k, g] of Object.entries(S.assign)) if (g === id) delete S.assign[k]; S.guests = S.guests.filter(g => g.id !== id); commit(); },
+  delCat(el) { const id = el.dataset.id; S.guests.forEach(g => { if (g.cat === id) g.cat = ''; }); S.cats = S.cats.filter(c => c.id !== id); F.cats.delete(id); commit(); },
+  fcat(el) { const id = el.dataset.id; F.cats.has(id) ? F.cats.delete(id) : F.cats.add(id); render(); },
+  fclear() { F.q = ''; F.cats.clear(); F.status = 'all'; render(); },
+  unassign(el) { const k = seatOfMap()[el.dataset.id]; if (k) delete S.assign[k]; commit(); },
+  exPng: exportPng, exPrint: exportPrint, exCsv: exportCsv, exJson: exportJson,
+  reset() { if (confirm('Tüm plan (masalar ve misafirler) silinsin mi?')) { S = freshState(); S.step = 1; UI.sel = null; commit(); } },
+};
+const chg = {
+  event(el) { S.event = el.value; save(); },
+  stage(el) { const f = el.dataset.f; S.stage[f] = clamp(+el.value || S.stage[f], f === 'w' ? 100 : 30, f === 'w' ? 1500 : 300); commit(); },
+  stageLabel(el) { S.stage.label = el.value; save(); },
+  newopt(el) { UI[el.dataset.f] = el.dataset.f === 'shape' ? el.value : +el.value; },
+  tbl(el) {
+    const t = tbl(el.dataset.id), f = el.dataset.f;
+    if (f === 'no') t.no = Math.max(1, parseInt(el.value) || t.no);
+    else if (f === 'shape') t.shape = el.value;
+    else if (f === 'seats') { t.seats = clamp(parseInt(el.value) || t.seats, 1, 24); const r = trimSeats(t); if (r) toast(r + ' misafir yerleşimden çıkarıldı'); }
+    commit();
+  },
+  guest(el) { const g = guest(el.dataset.id), f = el.dataset.f; g[f] = f === 'cat' ? el.value : el.value.trim(); if (f === 'name' && !g.name) g.name = '?'; save(); if (f === 'cat') render(); },
+  catname(el) { const c = cat(el.dataset.id); c.name = el.value.trim() || c.name; commit(); },
+  catcolor(el) { cat(el.dataset.id).color = el.value; save(); },
+  fstatus(el) { F.status = el.value; render(); },
+  csv(el) { const f = el.files[0]; if (!f) return; f.text().then(t => { const n = importRows(t.replace(/^﻿/, '')); toast(n + ' misafir içe aktarıldı'); commit(); }); },
+  jsonload(el) {
+    const f = el.files[0]; if (!f) return;
+    f.text().then(t => { try { const d = JSON.parse(t); if (!d.tables || !d.guests) throw 0; S = Object.assign(freshState(), d, { step: 5 }); UI.sel = null; commit(); toast('Plan yüklendi'); } catch { toast('Geçersiz plan dosyası'); } });
+  },
+};
+const submit = {
+  addGuest() {
+    const name = $('#gName').value.trim(); if (!name) return;
+    S.guests.push({ id: uid(), name, title: $('#gTitle').value.trim(), cat: $('#gCat').value }); commit(); $('#gName').focus();
+  },
+  addCat() { const n = $('#newCat').value; if (n.trim()) { category(n); commit(); } },
+};
+
+document.addEventListener('click', e => { const a = e.target.closest('[data-act]'); if (a && act[a.dataset.act]) act[a.dataset.act](a, e); });
+document.addEventListener('change', e => { const a = e.target.closest('[data-chg]'); if (a && chg[a.dataset.chg]) chg[a.dataset.chg](a, e); });
+document.addEventListener('submit', e => { const f = e.target.closest('[data-submit]'); if (f) { e.preventDefault(); submit[f.dataset.submit](); } });
+document.addEventListener('input', e => {
+  if (e.target.dataset.inp !== 'search') return;
+  F.q = e.target.value; refreshResults();
+});
+function refreshResults() {
+  const gl = $('#glist'); if (gl) gl.innerHTML = listHTML(S.step === 4);
+  const fc = $('#fcount'); if (fc) fc.textContent = `(${S.guests.filter(matches).length} / ${S.guests.length})`;
+  const pw = $('#planWrap'); if (pw) pw.innerHTML = planSVG({ live: true, mode: 4, sel: UI.sel, dim: true });
+}
+document.addEventListener('dblclick', e => {
+  const s = e.target.closest('[data-seat]'); if (!s || S.step !== 4) return;
+  if (S.assign[s.dataset.seat]) { delete S.assign[s.dataset.seat]; commit(); }
+});
+
+/* ---------- Sürükle-bırak ---------- */
+function svgPoint(e) { const svg = $('#plan'), p = svg.createSVGPoint(); p.x = e.clientX; p.y = e.clientY; return p.matrixTransform(svg.getScreenCTM().inverse()); }
+let drag = null;
+
+document.addEventListener('pointerdown', e => {
+  if (e.button !== 0) return;
+  const plan = $('#plan');
+  if (S.step === 1 && plan && plan.contains(e.target)) {
+    const tg = e.target.closest('[data-table]'), sg = e.target.closest('[data-stage]');
+    if (!tg && !sg) return;
+    const obj = tg ? tbl(tg.dataset.table) : S.stage, p = svgPoint(e);
+    drag = { kind: 'move', obj, el: tg || sg, dx: p.x - obj.x, dy: p.y - obj.y, isStage: !tg };
+    e.preventDefault(); return;
+  }
+  if (S.step === 4) {
+    const chip = e.target.closest('[data-gchip]'), seat = plan && plan.contains(e.target) ? e.target.closest('[data-seat]') : null;
+    if (chip) drag = { kind: 'guest', gid: chip.dataset.gchip, from: null, sx: e.clientX, sy: e.clientY };
+    else if (seat && S.assign[seat.dataset.seat]) drag = { kind: 'guest', gid: S.assign[seat.dataset.seat], from: seat.dataset.seat, sx: e.clientX, sy: e.clientY };
+    else if (plan && plan.contains(e.target)) {
+      const tg = e.target.closest('[data-table]'); UI.sel = tg ? tg.dataset.table : null; render();
+    }
+    if (drag) e.preventDefault();
+  }
+});
+document.addEventListener('pointermove', e => {
+  if (!drag) return;
+  if (drag.kind === 'move') {
+    const p = svgPoint(e), o = drag.obj;
+    o.x = clamp(Math.round((p.x - drag.dx) / 10) * 10, 0, W); o.y = clamp(Math.round((p.y - drag.dy) / 10) * 10, 0, H);
+    if (drag.isStage) { drag.el.firstElementChild.setAttribute('x', o.x); drag.el.firstElementChild.setAttribute('y', o.y); drag.el.lastElementChild.setAttribute('x', o.x + o.w / 2); drag.el.lastElementChild.setAttribute('y', o.y + o.h / 2 + 7); }
+    else drag.el.setAttribute('transform', `translate(${o.x} ${o.y})`);
+    return;
+  }
+  if (!drag.started && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 5) return;
+  if (!drag.started) { drag.started = true; drag.ghost = document.createElement('div'); drag.ghost.className = 'ghost-drag'; drag.ghost.style.borderLeftColor = catColor(guest(drag.gid)); drag.ghost.textContent = guest(drag.gid).name; document.body.appendChild(drag.ghost); }
+  drag.ghost.style.left = e.clientX + 'px'; drag.ghost.style.top = e.clientY + 'px';
+  document.querySelectorAll('.seat.hot').forEach(n => n.classList.remove('hot'));
+  const s = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-seat]'); if (s) s.classList.add('hot');
+});
+function endDrag(e, cancel) {
+  if (!drag) return; const d = drag; drag = null;
+  if (d.kind === 'move') { commit(); return; }
+  document.querySelectorAll('.seat.hot').forEach(n => n.classList.remove('hot'));
+  if (d.ghost) d.ghost.remove();
+  if (cancel) return;
+  if (!d.started) { if (d.from) { UI.sel = parseKey(d.from).tid; render(); } return; }
+  const el = document.elementFromPoint(e.clientX, e.clientY), seat = el?.closest('[data-seat]');
+  if (seat) place(d.gid, seat.dataset.seat);
+  else if (d.from && !el?.closest('#plan')) { delete S.assign[d.from]; commit(); }
+}
+document.addEventListener('pointerup', e => endDrag(e, false));
+document.addEventListener('pointercancel', e => endDrag(e, true));
+
+function place(gid, key) {
+  const prev = seatOfMap()[gid], occ = S.assign[key];
+  if (occ === gid) return;
+  if (prev) delete S.assign[prev];
+  if (occ) { if (prev) S.assign[prev] = occ; else toast(guest(occ).name + ' masadan çıkarıldı'); }
+  S.assign[key] = gid; UI.sel = parseKey(key).tid; commit();
+}
+
+/* ---------- Dışa aktarma ---------- */
+function download(name, data, type) {
+  const url = URL.createObjectURL(data instanceof Blob ? data : new Blob([data], { type }));
+  const a = Object.assign(document.createElement('a'), { href: url, download: name }); document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+const fname = ext => (S.event || 'oturma-plani').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').toLowerCase() + '.' + ext;
+function exportPng() {
+  const vb = contentBounds(), svg = planSVG({ live: false, vb, title: S.event }), k = 2;
+  const img = new Image();
+  img.onload = () => {
+    const c = document.createElement('canvas'); c.width = vb[2] * k; c.height = vb[3] * k;
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    c.toBlob(b => download(fname('png'), b), 'image/png');
+  };
+  img.onerror = () => toast('PNG oluşturulamadı');
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+}
+function exportCsv() {
+  const q = v => { v = String(v ?? ''); return /[;"\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  const lines = [['Masa No', 'Koltuk', 'Ad Soyad', 'Unvan', 'Kategori']];
+  for (const t of sortedTables()) for (let i = 0; i < t.seats; i++) { const g = guest(S.assign[t.id + ':' + i]); if (g) lines.push([t.no, i + 1, g.name, g.title, catName(g)]); }
+  const sm = seatOfMap();
+  S.guests.filter(g => !sm[g.id]).forEach(g => lines.push(['Yerleşmedi', '', g.name, g.title, catName(g)]));
+  download(fname('csv'), '﻿' + lines.map(r => r.map(q).join(';')).join('\r\n'), 'text/csv;charset=utf-8');
+}
+function exportJson() { download(fname('json'), JSON.stringify(S, null, 1), 'application/json'); }
+function exportPrint() {
+  const sm = seatOfMap();
+  const cards = sortedTables().map(t => {
+    const items = []; for (let i = 0; i < t.seats; i++) { const g = guest(S.assign[t.id + ':' + i]); if (g) items.push(g); }
+    return `<div class="tcard"><h4>Masa ${t.no}<small>${items.length}/${t.seats}</small></h4><ol>${items.map(g => `<li>${esc(g.name)}${g.title ? ` <small>${esc(g.title)}</small>` : ''}</li>`).join('')}</ol></div>`;
+  }).join('');
+  const un = S.guests.filter(g => !sm[g.id]);
+  $('#printArea').innerHTML = `<div class="pbreak"><h1>${esc(S.event)}</h1>${planSVG({ live: false, vb: contentBounds() })}</div>
+    <h2>Masa listesi</h2><div class="cardsGrid">${cards}</div>
+    ${un.length ? `<h2 style="margin-top:14px">Yerleşmeyenler</h2><p>${un.map(g => esc(g.name)).join(', ')}</p>` : ''}`;
+  setTimeout(() => window.print(), 50);
+}
+
+render();
