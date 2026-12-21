@@ -1,4 +1,4 @@
-# Oturma Planı Uygulaması — Tasarım
+# Davetli (Oturma Planı Uygulaması) — Tasarım
 
 ## Amaç
 Etkinlikler (gala, konferans, düğün) için masa düzeni kurup misafirleri sürükle-bırak ile

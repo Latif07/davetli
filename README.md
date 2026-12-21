@@ -1,4 +1,4 @@
-# Oturma Planı
+# Davetli — Oturma Planı
 
 Etkinlikler için masa düzeni kurup misafirleri sürükle-bırak ile yerleştirmeye yarayan, kurulum gerektirmeyen web uygulaması.
 
