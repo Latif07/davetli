@@ -18,9 +18,9 @@ function freshState() {
   return { v: 1, event: 'Etkinlik Oturma Planı', step: 1, stage: { x: 350, y: 20, w: 500, h: 70, label: 'SAHNE' }, tables: [], guests: [], cats, assign: {} };
 }
 function load() {
-  try { const s = JSON.parse(localStorage.getItem(KEY)); return s && s.tables ? s : null; } catch { return null; }
+  try { return sanitizeState(JSON.parse(localStorage.getItem(KEY))); } catch { return null; }
 }
-let S = load() || freshState();
+let S;                                                     // assigned after SHAPES/MAXSEAT are defined
 let saveT;
 function save() { clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { } }, 150); }
 
@@ -106,6 +106,54 @@ function spotSearch(t, ox, oy, nearest) {       // nearest: ox,oy'a en yakın bo
 }
 const firstSpot = t => spotSearch(t, 0, 0, false);
 const nearestSpot = (t, x, y) => spotSearch(t, x, y, true);
+
+/* ---------- Plan validation ---------- */
+// Rebuilds a stored or imported plan field by field: ids, numbers, colors and shapes are
+// whitelisted here; free text stays a string and is escaped when rendered.
+function sanitizeState(d) {
+  if (!d || !Array.isArray(d.tables)) return null;
+  const base = freshState();
+  const list = v => Array.isArray(v) ? v.filter(o => o && typeof o === 'object') : [];
+  const str = (v, def = '') => typeof v === 'string' || typeof v === 'number' ? String(v) : def;
+  const num = (v, def, lo, hi) => Number.isFinite(+v) && v !== null && v !== '' ? clamp(Math.round(+v), lo, hi) : def;
+  const idMap = () => {
+    const seen = new Map();
+    const add = raw => {
+      const ok = typeof raw === 'string' && /^[a-z0-9]{1,40}$/i.test(raw) && !(raw in {});
+      const id = ok && !seen.has(raw) ? raw : uid();
+      if (!seen.has(raw)) seen.set(raw, id);
+      return id;
+    };
+    return { add, get: raw => seen.get(raw) };
+  };
+  const catIds = idMap(), tableIds = idMap(), guestIds = idMap();
+  const cats = Array.isArray(d.cats) ? list(d.cats).map((c, i) => ({
+    id: catIds.add(c.id), name: str(c.name, 'Kategori'),
+    color: /^#[0-9a-f]{6}$/i.test(c.color) ? c.color : PALETTE[i % PALETTE.length],
+  })) : base.cats;
+  const tables = list(d.tables).map((t, i) => ({
+    id: tableIds.add(t.id), no: num(t.no, i + 1, 1, 99999),
+    shape: Object.hasOwn(SHAPES, t.shape) ? t.shape : 'round', seats: num(t.seats, 10, 1, MAXSEAT),
+    rot: [0, 90, 180, 270].includes(t.rot) ? t.rot : 0, x: num(t.x, 0, 0, W), y: num(t.y, 0, 0, H),
+  }));
+  const guests = list(d.guests).map(g => ({
+    id: guestIds.add(g.id), name: str(g.name) || '?', title: str(g.title), cat: catIds.get(g.cat) || '',
+  }));
+  const assign = {}, placed = new Set();
+  for (const [k, raw] of Object.entries(d.assign || {})) {
+    const [rawTable, i] = k.split(':'), tid = tableIds.get(rawTable), gid = guestIds.get(raw);
+    const t = tables.find(t => t.id === tid), idx = Number(i);
+    if (!t || !gid || placed.has(gid) || !Number.isInteger(idx) || idx < 0 || idx >= t.seats) continue;
+    assign[tid + ':' + idx] = gid; placed.add(gid);
+  }
+  const s = d.stage || {}, st = base.stage;
+  const stage = {
+    x: num(s.x, st.x, 0, W), y: num(s.y, st.y, 0, H), w: num(s.w, st.w, 100, W), h: num(s.h, st.h, 30, 300),
+    label: str(s.label, st.label),
+  };
+  return { v: 1, event: str(d.event, base.event), step: num(d.step, 1, 1, 5), stage, tables, guests, cats, assign };
+}
+S = load() || freshState();
 
 /* ---------- Filtre ---------- */
 const filterOn = () => !!(F.q || F.cats.size || F.status !== 'all');
@@ -386,18 +434,44 @@ function importRows(text) {
   return n;
 }
 
+function askConfirm(message, onOk) {
+  const d = $('#confirm');
+  $('#confirmText').textContent = message;
+  d.returnValue = '';                                       // Esc keeps the previous value otherwise
+  d.addEventListener('close', () => { if (d.returnValue === 'ok') onOk(); }, { once: true });
+  d.showModal();
+}
+
 const act = {
   step(el) { S.step = +el.dataset.n; save(); render(); window.scrollTo(0, 0); },
   addTables,
-  delTable(el) { const t = tbl(el.dataset.id); for (const k of Object.keys(S.assign)) if (parseKey(k).tid === t.id) delete S.assign[k]; S.tables = S.tables.filter(x => x !== t); commit(); },
+  delTable(el) {
+    const t = tbl(el.dataset.id), n = filled(t);
+    askConfirm(`Masa ${t.no} silinsin mi?` + (n ? ` ${n} misafir masadan çıkarılacak.` : ''), () => {
+      for (const k of Object.keys(S.assign)) if (parseKey(k).tid === t.id) delete S.assign[k];
+      S.tables = S.tables.filter(x => x !== t); commit();
+    });
+  },
   rot(el) { const t = tbl(el.dataset.id); reshape(t, () => { t.rot = ((t.rot || 0) + 90) % 360; }); commit(); },
   zoomIn() { setZoom(UI.zoom * 1.25); },
   zoomOut() { setZoom(UI.zoom / 1.25); },
   zoomFit() { setZoom(1); const w = $('.canvasWrap'); if (w) { w.scrollLeft = 0; w.scrollTop = 0; } },
   renumber() { const rows = [...S.tables].sort((a, b) => Math.round(a.y / 120) - Math.round(b.y / 120) || a.x - b.x); rows.forEach((t, i) => t.no = i + 1); commit(); },
   bulkAdd() { const v = $('#bulk').value; const n = importRows(v); UI.bulkErr = n ? '' : 'Eklenecek satır bulunamadı.'; if (n) toast(n + ' misafir eklendi'); commit(); },
-  delGuest(el) { const id = el.dataset.id; for (const [k, g] of Object.entries(S.assign)) if (g === id) delete S.assign[k]; S.guests = S.guests.filter(g => g.id !== id); commit(); },
-  delCat(el) { const id = el.dataset.id; S.guests.forEach(g => { if (g.cat === id) g.cat = ''; }); S.cats = S.cats.filter(c => c.id !== id); F.cats.delete(id); commit(); },
+  delGuest(el) {
+    const id = el.dataset.id;
+    askConfirm(`“${guest(id).name}” adlı misafir silinsin mi?`, () => {
+      for (const [k, g] of Object.entries(S.assign)) if (g === id) delete S.assign[k];
+      S.guests = S.guests.filter(g => g.id !== id); commit();
+    });
+  },
+  delCat(el) {
+    const id = el.dataset.id, n = S.guests.filter(g => g.cat === id).length;
+    askConfirm(`“${cat(id).name}” kategorisi silinsin mi?` + (n ? ` ${n} misafir kategorisiz kalacak.` : ''), () => {
+      S.guests.forEach(g => { if (g.cat === id) g.cat = ''; });
+      S.cats = S.cats.filter(c => c.id !== id); F.cats.delete(id); commit();
+    });
+  },
   fcat(el) { const id = el.dataset.id; F.cats.has(id) ? F.cats.delete(id) : F.cats.add(id); render(); },
   fclear() { F.q = ''; F.cats.clear(); F.status = 'all'; render(); },
   unassign(el) { const k = seatOfMap()[el.dataset.id]; if (k) delete S.assign[k]; commit(); },
@@ -427,7 +501,7 @@ const chg = {
   csv(el) { const f = el.files[0]; if (!f) return; f.text().then(t => { const n = importRows(t.replace(/^﻿/, '')); toast(n + ' misafir içe aktarıldı'); commit(); }); },
   jsonload(el) {
     const f = el.files[0]; if (!f) return;
-    f.text().then(t => { try { const d = JSON.parse(t); if (!d.tables || !d.guests) throw 0; S = Object.assign(freshState(), d, { step: 5 }); UI.sel = null; commit(); toast('Plan yüklendi'); } catch { toast('Geçersiz plan dosyası'); } });
+    f.text().then(t => { try { const d = JSON.parse(t); if (!d || !Array.isArray(d.guests)) throw 0; const next = sanitizeState(d); if (!next) throw 0; S = Object.assign(next, { step: 5 }); UI.sel = null; commit(); toast('Plan yüklendi'); } catch { toast('Geçersiz plan dosyası'); } });
   },
 };
 const submit = {
@@ -562,7 +636,11 @@ function exportPng() {
   img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
 }
 function exportCsv() {
-  const q = v => { v = String(v ?? ''); return /[;"\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  const q = v => {
+    v = String(v ?? '');
+    if (/^\s*[=+\-@＝＋－＠]|^[\t\r\n]/.test(v)) v = "'" + v;      // spreadsheets must not run it as a formula
+    return /[;,\t"\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+  };
   const lines = [['Masa No', 'Koltuk', 'Ad Soyad', 'Unvan', 'Kategori']];
   for (const t of sortedTables()) for (let i = 0; i < t.seats; i++) { const g = guest(S.assign[t.id + ':' + i]); if (g) lines.push([t.no, i + 1, g.name, g.title, catName(g)]); }
   const sm = seatOfMap();

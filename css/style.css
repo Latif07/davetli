@@ -97,6 +97,12 @@ table.gt input:hover,table.gt select:hover{border-color:var(--line)}
 #toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%) translateY(30px);background:#1e2433;color:#fff;padding:9px 16px;border-radius:8px;opacity:0;transition:.25s;pointer-events:none;z-index:1000}
 #toast.on{opacity:1;transform:translateX(-50%)}
 
+#confirm{width:min(360px,calc(100% - 32px));color:var(--ink);box-shadow:0 8px 24px rgba(0,0,0,.25)}
+#confirm::backdrop{background:rgba(30,36,51,.45)}
+#confirm p{margin:0 0 14px;overflow-wrap:anywhere}
+#confirm .btns{justify-content:flex-end}
+#confirm .btn{min-height:44px;min-width:88px}
+
 #printArea{display:none}
 @media (max-width:900px){
   .split{grid-template-columns:1fr;height:auto}
