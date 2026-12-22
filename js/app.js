@@ -25,7 +25,9 @@ let saveT;
 function save() { clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { } }, 150); }
 
 const F = { q: '', cats: new Set(), status: 'all' };      // filtre (kaydedilmez)
-const UI = { shape: 'round', seats: 10, count: 1, sel: null, bulkErr: '', zoom: 1 };
+const UI = { shape: 'round', seats: 10, count: 1, sel: null, bulkErr: '', zoom: 1, pick: null, just: null, centre: null };
+const MAXZOOM = 6;
+const narrow = () => matchMedia('(max-width: 900px)').matches;
 
 /* ---------- Yardımcılar ---------- */
 const tbl = id => S.tables.find(t => t.id === id);
@@ -107,6 +109,35 @@ function spotSearch(t, ox, oy, nearest) {       // nearest: ox,oy'a en yakın bo
 const firstSpot = t => spotSearch(t, 0, 0, false);
 const nearestSpot = (t, x, y) => spotSearch(t, x, y, true);
 
+/* ---------- Hall templates ---------- */
+const grid = (xs, ys, rot = 0) => ys.flatMap(y => xs.map(x => ({ x, y, rot })));
+const TEMPLATES = [
+  { name: 'Düğün salonu', shape: 'round', seats: 10, stage: { x: 400, w: 400 },
+    tables: [...grid([110, 310, 890, 1090], [200, 420, 640]), ...grid([500, 700], [640])] },       // open middle = dance floor
+  { name: 'Gala gecesi', shape: 'round', seats: 8, stage: { x: 350, w: 500 }, tables: grid([160, 380, 600, 820, 1040], [210, 420, 630]) },
+  { name: 'Kır düğünü', shape: 'banquet', seats: 16, stage: { x: 400, w: 400 }, tables: grid([210, 600, 990], [230, 430, 630]) },
+  { name: 'Nişan / Kına', shape: 'half', seats: 6, stage: { x: 350, w: 500 }, tables: grid([160, 380, 600, 820, 1040], [220, 400, 580], 180) },
+  { name: 'U toplantı', shape: 'rect', seats: 6, stage: { x: 350, w: 500 },
+    tables: [...grid([300, 900], [240, 410, 580], 90), ...grid([450, 600, 750], [710])] },
+  { name: 'Sıralı ziyafet', shape: 'rect', seats: 10, stage: { x: 350, w: 500 }, tables: grid([220, 480, 720, 980], [220, 420, 620]) },
+];
+const templateTables = tp => [...tp.tables].sort((a, b) => a.y - b.y || a.x - b.x).map((p, i) => ({ id: uid(), no: i + 1, shape: tp.shape, seats: tp.seats, rot: p.rot, x: p.x, y: p.y }));
+function applyTemplate(tp) {
+  S.tables = templateTables(tp); S.assign = {};
+  S.stage = { ...S.stage, y: 20, h: 70, ...tp.stage };
+}
+function templatePreview(tp) {
+  let s = `<svg viewBox="0 0 ${W} ${H}" aria-hidden="true"><rect x="${tp.stage.x}" y="20" width="${tp.stage.w}" height="70" rx="10" fill="#4a1f35"/>`;
+  for (const t of templateTables(tp)) {
+    const g = geom(t), b = g.body;
+    const at = 'fill="#b08945"';
+    s += `<g transform="translate(${t.x} ${t.y}) rotate(${g.rot})">` +
+      (b.type === 'round' ? `<circle r="${b.r + 10}" ${at}/>` : b.type === 'half' ? `<path d="M ${-b.r - 14} 0 A ${b.r + 14} ${b.r + 14} 0 0 1 ${b.r + 14} 0 Z" ${at}/>` :
+        `<rect x="${-b.w / 2}" y="${-b.h / 2}" width="${b.w}" height="${b.h}" rx="12" ${at}/>`) + '</g>';
+  }
+  return s + '</svg>';
+}
+
 /* ---------- Plan validation ---------- */
 // Rebuilds a stored or imported plan field by field: ids, numbers, colors and shapes are
 // whitelisted here; free text stays a string and is escaped when rendered.
@@ -169,31 +200,36 @@ function planSVG(o = {}) {
   const live = !!o.live, sm = seatOfMap(), st = S.stage;
   const vb = o.vb || [0, 0, W, H];
   const font = 'font-family="system-ui,Segoe UI,Arial,sans-serif"';
+  const serif = 'font-family="Palatino Linotype,Palatino,Georgia,serif"';
   let s = live
     ? `<svg id="plan" viewBox="${vb.join(' ')}" xmlns="http://www.w3.org/2000/svg" style="width:${UI.zoom * 100}%">`
-    : `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb.join(' ')}" width="${vb[2]}" height="${vb[3]}">` + `<rect x="${vb[0]}" y="${vb[1]}" width="${vb[2]}" height="${vb[3]}" fill="#fff"/>`;
-  if (o.title) s += `<text x="${vb[0] + vb[2] / 2}" y="${vb[1] + 34}" text-anchor="middle" font-size="26" font-weight="700" fill="#1e2433" ${font}>${esc(o.title)}</text>`;
-  s += `<g data-stage="1"><rect x="${st.x}" y="${st.y}" width="${st.w}" height="${st.h}" rx="10" fill="#1e2433"/>` +
-    `<text x="${st.x + st.w / 2}" y="${st.y + st.h / 2 + 7}" text-anchor="middle" font-size="22" font-weight="700" letter-spacing="6" fill="#fff" ${font}>${esc(st.label)}</text></g>`;
+    : `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb.join(' ')}" width="${vb[2]}" height="${vb[3]}">` + `<rect x="${vb[0]}" y="${vb[1]}" width="${vb[2]}" height="${vb[3]}" fill="#fbf4e6"/>`;
+  if (o.title) s += `<text x="${vb[0] + vb[2] / 2}" y="${vb[1] + 34}" text-anchor="middle" font-size="26" font-weight="700" fill="#4a1f35" ${serif}>${esc(o.title)}</text>`;
+  s += `<g data-stage="1"><rect x="${st.x}" y="${st.y}" width="${st.w}" height="${st.h}" rx="10" fill="#4a1f35" stroke="#c9a45c" stroke-width="4"/>` +
+    `<text x="${st.x + st.w / 2}" y="${st.y + st.h / 2 + 7}" text-anchor="middle" font-size="22" font-weight="700" letter-spacing="8" fill="#f6e3b4" ${serif}>${esc(st.label)}</text></g>`;
   for (const t of S.tables) {
     const g = geom(t), n = filled(t), sel = o.sel === t.id;
     s += `<g data-table="${t.id}" transform="translate(${t.x} ${t.y})">`;
-    const stroke = sel ? '#4f46e5' : '#475569', sw = sel ? 4 : 2;
-    const bd = g.body, at = `class="tb" fill="#f8fafc" stroke="${stroke}" stroke-width="${sw}"`;
+    const stroke = sel ? '#a8432c' : '#b08945', sw = sel ? 6 : 3;
+    const bd = g.body, at = `class="tb" fill="${sel ? '#fdeadf' : '#fffdf8'}" stroke="${stroke}" stroke-width="${sw}"`;
     s += `<g transform="rotate(${g.rot})">` +
       (bd.type === 'round' ? `<circle r="${bd.r}" ${at}/>` :
         bd.type === 'oval' ? `<ellipse rx="${bd.rx}" ry="${bd.ry}" ${at}/>` :
         bd.type === 'half' ? `<path d="M ${-bd.r} 0 A ${bd.r} ${bd.r} 0 0 1 ${bd.r} 0 Z" ${at}/>` :
         `<rect x="${-bd.w / 2}" y="${-bd.h / 2}" width="${bd.w}" height="${bd.h}" rx="8" ${at}/>`) + `</g>`;
     const ly = g.label.y, two = o.mode === 4 || !live;
-    s += `<text x="${g.label.x}" y="${ly + (two ? 2 : 8)}" text-anchor="middle" font-size="${t.no > 99 ? 20 : 26}" font-weight="800" fill="#1e2433" ${font}>${t.no}</text>`;
-    if (two) s += `<text x="${g.label.x}" y="${ly + 20}" text-anchor="middle" font-size="12" fill="${n === t.seats ? '#16a34a' : '#6b7388'}" ${font}>${n}/${t.seats}</text>`;
+    s += `<text x="${g.label.x}" y="${ly + (two ? 2 : 8)}" text-anchor="middle" font-size="${t.no > 99 ? 20 : 26}" font-weight="700" fill="#4a1f35" ${serif}>${t.no}</text>`;
+    if (two) s += `<text x="${g.label.x}" y="${ly + 20}" text-anchor="middle" font-size="12" fill="${n === t.seats ? '#3f7a46' : '#76616c'}" ${font}>${n}/${t.seats}</text>`;
     g.seats.forEach((p, i) => {
       const gid = S.assign[t.id + ':' + i], gu = gid && guest(gid);
       const dim = gu && o.dim && filterOn() && !matches(gu);
-      s += `<g class="seat" data-seat="${t.id}:${i}"${dim ? ' opacity=".25"' : ''}>` +
+      const key = t.id + ':' + i;
+      const state = live ? (gu && gu.id === UI.pick ? ' picked' : '') + (key === UI.just ? ' just' : '') : '';
+      const open = live && UI.pick && !gu;             // empty seats invite a tap while a guest is picked
+      s += `<g class="seat${state}" data-seat="${key}"${dim ? ' opacity=".25"' : ''}>` +
         (gu ? `<title>${esc(gu.name)}${gu.title ? ' — ' + esc(gu.title) : ''}</title>` : '') +
-        `<circle cx="${p.x}" cy="${p.y}" r="16" fill="${gu ? catColor(gu) : '#fff'}" stroke="${gu ? '#fff' : '#94a3b8'}" stroke-width="${gu ? 2 : 2}"${gu ? '' : ' stroke-dasharray="4 3"'}/>` +
+        (live ? `<circle cx="${p.x}" cy="${p.y}" r="19" fill="transparent"/>` : '') +
+        `<circle class="dot" cx="${p.x}" cy="${p.y}" r="16" fill="${gu ? catColor(gu) : open ? '#e9f0df' : '#fff'}" stroke="${gu ? '#fff' : open ? '#6f7f5c' : '#a89478'}" stroke-width="2"${gu ? '' : ' stroke-dasharray="4 3"'}/>` +
         (gu ? `<text x="${p.x}" y="${p.y + 4}" text-anchor="middle" font-size="11" font-weight="700" fill="#fff" ${font}>${esc(initials(gu.name))}</text>` : '') + `</g>`;
     });
     s += `</g>`;
@@ -221,10 +257,11 @@ function listHTML(draggable) {
   if (!S.guests.length) return '<div class="empty">Henüz misafir yok. 2. adımdan ekleyin.</div>';
   if (!list.length) return '<div class="empty">Filtreyle eşleşen misafir yok.</div>';
   return list.map(g => {
-    const k = sm[g.id];
-    return `<div class="gchip ${k ? 'done' : ''}" style="--c:${catColor(g)}" ${draggable ? `data-gchip="${g.id}"` : ''}>
+    const k = sm[g.id], on = draggable && UI.pick === g.id;
+    return `<div class="gchip ${k ? 'done' : ''}${on ? ' picked' : ''}" style="--c:${catColor(g)}" ${draggable ? `data-gchip="${g.id}" data-act="pick" role="button" tabindex="0" aria-pressed="${on}"` : ''}>
+      <span class="av" aria-hidden="true">${esc(initials(g.name))}</span>
       <div class="grow"><div class="nm">${esc(g.name)}</div><div class="tt">${esc(g.title)}${g.title ? ' · ' : ''}${esc(catName(g))}</div></div>
-      ${k ? `<span class="tag">${labelOfKey(k)}</span>` : ''}</div>`;
+      ${k ? `<span class="tag">${labelOfKey(k)}</span>` : ''}${draggable ? '<span class="grip" data-grip title="Sürükle" aria-hidden="true">⠿</span>' : ''}</div>`;
   }).join('');
 }
 
@@ -239,25 +276,27 @@ function view1() {
     <button class="x" data-act="delTable" data-id="${t.id}" title="Sil">×</button></div>`).join('');
   const total = S.tables.reduce((a, t) => a + t.seats, 0);
   return `<div class="split"><aside class="side">
-    <section class="card"><h3>Sahne</h3>
-      <div class="row"><label>Genişlik<input type="number" min="100" max="1500" value="${S.stage.w}" data-chg="stage" data-f="w"></label>
-      <label>Yükseklik<input type="number" min="30" max="300" value="${S.stage.h}" data-chg="stage" data-f="h"></label></div>
-      <label class="fld">Yazı<input value="${esc(S.stage.label)}" data-chg="stageLabel"></label></section>
+    <section class="card"><h3>Hazır salon düzenleri</h3>
+      <div class="templates">${TEMPLATES.map((tp, i) => `<button class="tpl" data-act="template" data-n="${i}">${templatePreview(tp)}<b>${tp.name}</b><span>${tp.tables.length} masa · ${tp.tables.length * tp.seats} kişi</span></button>`).join('')}</div></section>
     <section class="card"><h3>Masa ekle</h3>
       <div class="tiles">${Object.keys(SHAPES).map(k => `<div class="tile ${UI.shape === k ? 'on' : ''}" data-tile="${k}" title="Seç veya plana sürükle">${shapeIcon(k)}<span>${SHAPES[k]}</span></div>`).join('')}</div>
-      <p class="hint" style="margin:6px 0 10px">Şekli tıklayıp seçin ya da doğrudan plana sürükleyin.</p>
+      <p class="hint" style="margin:6px 0 10px">Şekli seçip ekleyin; fareyle plana da sürükleyebilirsiniz.</p>
       <div class="row"><label>Kişi<input type="number" min="1" max="${MAXSEAT}" value="${UI.seats}" data-chg="newopt" data-f="seats"></label>
       <label>Adet<input type="number" min="1" max="50" value="${UI.count}" data-chg="newopt" data-f="count"></label></div>
       <button class="btn wide" data-act="addTables">${SHAPES[UI.shape]} masa ekle</button></section>
     <section class="card"><h3>Masalar · ${S.tables.length} masa · ${total} kişilik</h3>
-      ${S.tables.length ? `<button class="btn ghost sm" data-act="renumber">Konuma göre yeniden numarala</button><div class="tlist">${rows}</div>` : '<div class="empty">Henüz masa yok.</div>'}</section>
-  </aside><div class="canvasWrap">${zoomBar()}<div class="planbox">${planSVG({ live: true, mode: 1 })}</div>
+      ${S.tables.length ? `<button class="btn ghost sm" data-act="renumber">Konuma göre yeniden numarala</button><div class="tlist">${rows}</div>` : '<div class="empty">Henüz masa yok. Hazır bir düzenle başlayabilirsiniz.</div>'}</section>
+    <section class="card"><h3>Sahne</h3>
+      <div class="row"><label>Genişlik<input type="number" min="100" max="1500" value="${S.stage.w}" data-chg="stage" data-f="w"></label>
+      <label>Yükseklik<input type="number" min="30" max="300" value="${S.stage.h}" data-chg="stage" data-f="h"></label></div>
+      <label class="fld">Yazı<input value="${esc(S.stage.label)}" data-chg="stageLabel"></label></section>
+  </aside><div class="stagecol">${zoomBar('Salon planı')}<div class="canvasWrap"><div class="planbox">${planSVG({ live: true, mode: 1 })}</div></div>
   <p class="hint">Masaları ve sahneyi sürükleyerek yerleştirin; masalar üst üste binemez. Yuvarlak dışındaki masalar ↻ ile döner.</p></div></div>`;
 }
 
 const shapeOptions = sel => Object.keys(SHAPES).map(k => `<option value="${k}"${k === sel ? ' selected' : ''}>${SHAPES[k]}</option>`).join('');
 function shapeIcon(k) {
-  const a = 'fill="#f8fafc" stroke="#475569" stroke-width="2"', d = (x, y) => `<circle cx="${x}" cy="${y}" r="3.5" fill="#94a3b8"/>`;
+  const a = 'fill="#fffdf8" stroke="#b08945" stroke-width="2"', d = (x, y) => `<circle cx="${x}" cy="${y}" r="3.5" fill="#6a3851"/>`;
   const body = {
     round: `<circle cx="28" cy="20" r="11" ${a}/>${d(28, 5)}${d(43, 20)}${d(28, 35)}${d(13, 20)}`,
     square: `<rect x="18" y="10" width="20" height="20" rx="3" ${a}/>${d(28, 5)}${d(28, 35)}${d(13, 20)}${d(43, 20)}`,
@@ -268,8 +307,8 @@ function shapeIcon(k) {
   }[k];
   return `<svg viewBox="0 0 56 40" width="56" height="40">${body}</svg>`;
 }
-function zoomBar() {
-  return `<div class="zoombar"><button class="x" data-act="zoomOut" title="Uzaklaştır">−</button><span id="zlabel">${Math.round(UI.zoom * 100)}%</span><button class="x" data-act="zoomIn" title="Yakınlaştır">+</button><button class="btn ghost sm" data-act="zoomFit">Sığdır</button></div>`;
+function zoomBar(title) {
+  return `<div class="zoombar"><em>${title}</em><button class="x" data-act="zoomOut" title="Uzaklaştır" aria-label="Uzaklaştır">−</button><span id="zlabel">${Math.round(UI.zoom * 100)}%</span><button class="x" data-act="zoomIn" title="Yakınlaştır" aria-label="Yakınlaştır">+</button><button class="btn ghost sm" data-act="zoomFit">Sığdır</button></div>`;
 }
 
 function guestRows() {
@@ -285,7 +324,7 @@ const catOptions = sel => `<option value="">Kategorisiz</option>` + S.cats.map(c
 
 function view2() {
   return `<div class="page"><div class="cols">
-    <div style="display:flex;flex-direction:column;gap:14px">
+    <div class="stack">
     <form class="card" data-submit="addGuest"><h3>Misafir ekle</h3>
       <label class="fld">Ad Soyad<input id="gName" required autocomplete="off"></label>
       <label class="fld">Unvan<input id="gTitle" autocomplete="off"></label>
@@ -309,7 +348,7 @@ function view3() {
     <input value="${esc(c.name)}" data-chg="catname" data-id="${c.id}"><span class="tag">${counts[c.id] || 0}</span>
     <button class="x" data-act="delCat" data-id="${c.id}" title="Sil">×</button></div>`).join('');
   return `<div class="page"><div class="cols">
-    <div style="display:flex;flex-direction:column;gap:14px">
+    <div class="stack">
     <section class="card"><h3>Filtrele</h3>${filterBar()}</section>
     <section class="card"><h3>Kategoriler</h3>${cats}
       <form class="row" data-submit="addCat"><input id="newCat" placeholder="Yeni kategori" required><button class="btn sm">Ekle</button></form></section>
@@ -320,18 +359,25 @@ function view3() {
 
 function view4() {
   const sm = seatOfMap(), placed = Object.keys(sm).length, seatsTotal = S.tables.reduce((a, t) => a + t.seats, 0);
-  const st = tbl(UI.sel);
+  const st = tbl(UI.sel), picked = guest(UI.pick);
   let box = '';
   if (st) {
-    const occ = []; for (let i = 0; i < st.seats; i++) { const gu = guest(S.assign[st.id + ':' + i]); if (gu) occ.push(gu); }
-    box = `<section class="card tbox"><h3>Masa ${st.no} · ${occ.length}/${st.seats}</h3>${occ.length ? '<ol>' + occ.map(g => `<li>${esc(g.name)} <button class="x" data-act="unassign" data-id="${g.id}" title="Masadan çıkar">×</button></li>`).join('') + '</ol>' : '<div class="hint" style="margin:0">Boş masa.</div>'}</section>`;
+    const occ = [], seats = [];
+    for (let i = 0; i < st.seats; i++) {
+      const key = st.id + ':' + i, gu = guest(S.assign[key]);
+      if (gu) occ.push(gu);
+      seats.push(`<button class="sbtn${gu ? ' full' : ''}${gu && gu.id === UI.pick ? ' picked' : ''}" data-act="seat" data-key="${key}" ${gu ? `style="--c:${catColor(gu)}"` : ''} aria-label="Koltuk ${i + 1}: ${gu ? esc(gu.name) : 'boş'}">${gu ? esc(initials(gu.name)) : i + 1}</button>`);
+    }
+    box = `<section class="card tbox"><h3>Masa ${st.no} · ${occ.length}/${st.seats}</h3><div class="seatgrid">${seats.join('')}</div>${occ.length ? '<ol>' + occ.map(g => `<li><span>${esc(g.name)}</span> <button class="x" data-act="unassign" data-id="${g.id}" title="Masadan çıkar" aria-label="${esc(g.name)} masadan çıkar">×</button></li>`).join('') + '</ol>' : ''}</section>`;
   }
+  const bar = picked ? `<div class="pickbar" role="status"><span><b>${esc(picked.name)}</b> için koltuğa dokunun</span>
+    ${sm[picked.id] ? `<button class="btn sm" data-act="unassign" data-id="${picked.id}">Kaldır</button>` : ''}<button class="btn sm" data-act="zoomFit">Sığdır</button><button class="btn sm" data-act="unpick">Vazgeç</button></div>` : '';
   return `<div class="split"><aside class="side">
-    <section class="card"><div class="stats"><div><b>${S.guests.length}</b><span>Misafir</span></div><div><b>${placed}</b><span>Yerleşen</span></div><div><b>${seatsTotal - placed}</b><span>Boş koltuk</span></div></div></section>
-    <section class="card"><h3>Misafirler — koltuğa sürükleyin</h3>${filterBar()}</section>
-    <div class="glist" id="glist" style="flex:1;min-height:160px">${listHTML(true)}</div>${box}
-  </aside><div class="canvasWrap">${zoomBar()}<div class="planbox" id="planWrap">${planSVG({ live: true, mode: 4, sel: UI.sel, dim: true })}</div>
-  <p class="hint">Misafiri bir koltuğa bırakın. Yerleşmiş birini başka koltuğa sürüklerseniz yer değiştirir; plan dışına bırakırsanız (veya çift tıklarsanız) masadan çıkar.</p></div></div>`;
+    ${box}<section class="card"><h3>Misafirler</h3>${filterBar()}</section>
+    <div class="glist" id="glist">${listHTML(true)}</div>
+    <div class="stats"><div><b>${S.guests.length}</b><span>Misafir</span></div><div><b>${placed}</b><span>Yerleşen</span></div><div><b>${seatsTotal - placed}</b><span>Boş koltuk</span></div></div>
+  </aside><div class="stagecol">${bar || zoomBar(st ? 'Masa ' + st.no : `${placed}/${S.guests.length} yerleşti`)}<div class="canvasWrap"><div class="planbox" id="planWrap">${planSVG({ live: true, mode: 4, sel: UI.sel, dim: true })}</div></div>
+  <p class="hint">Misafire, sonra bir koltuğa tıklayın (ya da sürükleyin). Masadan çıkarmak için koltuğa çift tıklayın veya plan dışına sürükleyin.</p></div></div>`;
 }
 
 function view5() {
@@ -351,19 +397,54 @@ function view5() {
       <label class="btn ghost" style="cursor:pointer">Plan yükle (JSON)<input type="file" accept=".json" data-chg="jsonload" hidden></label>
       <button class="btn ghost danger" data-act="reset">Yeni plan</button></div>
       <p class="hint" style="margin-bottom:0">PDF için "Yazdır" penceresinde hedef olarak “PDF olarak kaydet”i seçin.</p></section>
-    <section class="card"><h3>Plan önizleme</h3>${planSVG({ live: false, vb: contentBounds(), title: S.event }).replace('<svg ', '<svg style="width:100%;height:auto;border:1px solid var(--line);border-radius:8px" ')}</section>
+    <section class="card"><h3>Plan önizleme</h3>${planSVG({ live: false, vb: contentBounds(), title: S.event }).replace('<svg ', '<svg style="width:100%;height:auto;border:1px solid var(--line);border-radius:12px" ')}</section>
     <section class="card"><h3>Masa listesi</h3><div class="cardsGrid">${cards || '<div class="empty">Masa yok.</div>'}</div></section></div>`;
 }
 
 /* ---------- Render ---------- */
 function render() {
   const ae = document.activeElement, id = ae && ae.id, pos = ae && ae.selectionStart;
-  const gl = $('#glist'), sd = $('.side'), gs = gl ? gl.scrollTop : 0, ss = sd ? sd.scrollTop : 0, ws = window.scrollY;
-  $('#stepper').innerHTML = STEPS.map((n, i) => `<button class="step ${S.step === i + 1 ? 'on' : ''}" data-act="step" data-n="${i + 1}"><i>${i + 1}</i>${n}</button>`).join('');
+  const sd = $('.side'), ss = sd ? sd.scrollTop : 0, ws = window.scrollY;
+  const cw = $('.canvasWrap'), cl = cw ? cw.scrollLeft : 0, ct = cw ? cw.scrollTop : 0;
+  if (UI.pick && !guest(UI.pick)) UI.pick = null;
+  document.body.classList.toggle('fit', S.step === 1 || S.step === 4);
+  $('#stepper').innerHTML = STEPS.map((n, i) => `<button class="step ${S.step === i + 1 ? 'on' : ''}" data-act="step" data-n="${i + 1}"${S.step === i + 1 ? ' aria-current="step"' : ''}><i>${i + 1}</i>${n}</button>`).join('');
   $('#view').innerHTML = [null, view1, view2, view3, view4, view5][S.step]();
   const ev = $('#eventName'); if (document.activeElement !== ev) ev.value = S.event;
-  if ($('#glist')) $('#glist').scrollTop = gs; if ($('.side')) $('.side').scrollTop = ss; window.scrollTo(0, ws);
+  if ($('.side')) $('.side').scrollTop = ss; window.scrollTo(0, ws);
+  const w = $('.canvasWrap'); if (w) { w.scrollLeft = cl; w.scrollTop = ct; }
+  UI.just = null;
+  if (UI.centre) { centreOn(tbl(UI.centre)); UI.centre = null; }
   if (id) { const el = document.getElementById(id); if (el && el !== ev) { el.focus(); try { el.setSelectionRange(pos, pos); } catch { } } }
+}
+// Zooms so that the table's seats are finger-sized and scrolls it to the middle of the plan.
+function centreOn(t) {
+  const w = $('.canvasWrap'), svg = $('#plan'); if (!t || !w || !svg) return;
+  const b = bbox(t), fit = Math.min(w.clientWidth / (b.x1 - b.x0), w.clientHeight / (b.y1 - b.y0));
+  setZoom(clamp(fit, 1.3, 1.6) * W / w.clientWidth);
+  const scale = svg.getBoundingClientRect().width / W;
+  w.scrollLeft = (b.x0 + b.x1) / 2 * scale - w.clientWidth / 2;
+  w.scrollTop = (b.y0 + b.y1) / 2 * scale - w.clientHeight / 2;
+}
+// True when seats on screen are too small to hit with a finger.
+const seatsTiny = () => narrow() && $('#plan').getBoundingClientRect().width / W < 1.15;
+function selectTable(id) {
+  UI.sel = id;
+  if (id && seatsTiny()) UI.centre = id;
+  render();
+  if (id && $('.side')) $('.side').scrollTop = 0;
+}
+let lastTap = { key: null, at: 0 };
+function tapSeat(key) {
+  const occ = S.assign[key], tid = parseKey(key).tid, now = Date.now();
+  const again = lastTap.key === key && now - lastTap.at < 450;
+  lastTap = { key, at: now };
+  if (again && occ) { delete S.assign[key]; UI.pick = null; lastTap.key = null; toast(guest(occ).name + ' masadan çıkarıldı'); commit(); return; }
+  if (UI.pick && UI.pick !== occ) { const gid = UI.pick; UI.pick = null; place(gid, key); return; }
+  UI.pick = occ && UI.pick !== occ ? occ : null;
+  UI.sel = tid;
+  if (!occ) toast('Önce listeden bir misafir seçin');
+  render();
 }
 function commit() { save(); render(); }
 
@@ -397,7 +478,7 @@ function reshape(t, mutate) {
 }
 const setZoom = (z, ax, ay) => {
   const wrap = $('.canvasWrap'), svg = $('#plan'); if (!wrap || !svg) return;
-  const old = UI.zoom; UI.zoom = clamp(Math.round(z * 100) / 100, .3, 3);
+  const old = UI.zoom; UI.zoom = clamp(Math.round(z * 100) / 100, .3, MAXZOOM);
   const r = wrap.getBoundingClientRect(), px = (ax ?? r.left + r.width / 2) - r.left, py = (ay ?? r.top + r.height / 2) - r.top;
   const fx = (wrap.scrollLeft + px) / old, fy = (wrap.scrollTop + py) / old;
   svg.style.width = UI.zoom * 100 + '%';
@@ -434,8 +515,9 @@ function importRows(text) {
   return n;
 }
 
-function askConfirm(message, onOk) {
+function askConfirm(message, onOk, okLabel = 'Sil') {
   const d = $('#confirm');
+  $('#confirm [value="ok"]').textContent = okLabel;
   $('#confirmText').textContent = message;
   d.returnValue = '';                                       // Esc keeps the previous value otherwise
   d.addEventListener('close', () => { if (d.returnValue === 'ok') onOk(); }, { once: true });
@@ -443,7 +525,21 @@ function askConfirm(message, onOk) {
 }
 
 const act = {
-  step(el) { S.step = +el.dataset.n; save(); render(); window.scrollTo(0, 0); },
+  step(el) { S.step = +el.dataset.n; UI.zoom = 1; UI.pick = null; save(); render(); window.scrollTo(0, 0); if ($('.side')) $('.side').scrollTop = 0; },
+  template(el) {
+    const tp = TEMPLATES[+el.dataset.n];
+    const apply = () => { applyTemplate(tp); UI.zoom = 1; UI.sel = null; commit(); toast(tp.name + ' hazır'); };
+    if (!S.tables.length) return apply();
+    const n = Object.keys(S.assign).length;
+    askConfirm(`Mevcut ${S.tables.length} masa silinip “${tp.name}” düzeni kurulsun mu?` + (n ? ` ${n} misafir masadan çıkarılacak; misafir listesi korunur.` : ''), apply, 'Değiştir');
+  },
+  pick(el) {
+    if (Date.now() - dragEnded < 60) return;               // click that trails a drag
+    UI.pick = UI.pick === el.dataset.gchip ? null : el.dataset.gchip;
+    const side = $('.side').scrollTop; render(); $('.side').scrollTop = side;
+  },
+  unpick() { UI.pick = null; render(); },
+  seat(el) { tapSeat(el.dataset.key); },
   addTables,
   delTable(el) {
     const t = tbl(el.dataset.id), n = filled(t);
@@ -474,9 +570,9 @@ const act = {
   },
   fcat(el) { const id = el.dataset.id; F.cats.has(id) ? F.cats.delete(id) : F.cats.add(id); render(); },
   fclear() { F.q = ''; F.cats.clear(); F.status = 'all'; render(); },
-  unassign(el) { const k = seatOfMap()[el.dataset.id]; if (k) delete S.assign[k]; commit(); },
+  unassign(el) { const k = seatOfMap()[el.dataset.id]; if (k) delete S.assign[k]; UI.pick = null; commit(); },
   exPng: exportPng, exPrint: exportPrint, exCsv: exportCsv, exJson: exportJson,
-  reset() { if (confirm('Tüm plan (masalar ve misafirler) silinsin mi?')) { S = freshState(); S.step = 1; UI.sel = null; commit(); } },
+  reset() { if (confirm('Tüm plan (masalar ve misafirler) silinsin mi?')) { S = freshState(); S.step = 1; UI.sel = UI.pick = null; UI.zoom = 1; commit(); } },
 };
 const chg = {
   event(el) { S.event = el.value; save(); },
@@ -528,14 +624,15 @@ document.addEventListener('wheel', e => {
   if (!(e.ctrlKey || e.metaKey) || !$('#plan') || !e.target.closest('.canvasWrap')) return;
   e.preventDefault(); setZoom(UI.zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1), e.clientX, e.clientY);
 }, { passive: false });
-document.addEventListener('dblclick', e => {
-  const s = e.target.closest('[data-seat]'); if (!s || S.step !== 4) return;
-  if (S.assign[s.dataset.seat]) { delete S.assign[s.dataset.seat]; commit(); }
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && UI.pick) { UI.pick = null; render(); return; }
+  const chip = e.target.closest?.('[data-gchip]');
+  if (chip && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); act.pick(chip); $(`[data-gchip="${chip.dataset.gchip}"]`)?.focus(); }
 });
 
 /* ---------- Sürükle-bırak ---------- */
 function svgPoint(e) { const svg = $('#plan'), p = svg.createSVGPoint(); p.x = e.clientX; p.y = e.clientY; return p.matrixTransform(svg.getScreenCTM().inverse()); }
-let drag = null;
+let drag = null, dragEnded = 0;
 
 document.addEventListener('pointerdown', e => {
   if (e.button !== 0) return;
@@ -544,23 +641,32 @@ document.addEventListener('pointerdown', e => {
   if (tile) { drag = { kind: 'tile', shape: tile.dataset.tile, sx: e.clientX, sy: e.clientY }; e.preventDefault(); return; }
   if (S.step === 1 && plan && plan.contains(e.target)) {
     const tg = e.target.closest('[data-table]'), sg = e.target.closest('[data-stage]');
-    if (!tg && !sg) return;
+    if (!tg && !sg) { drag = panFrom(e); e.preventDefault(); return; }
     const obj = tg ? tbl(tg.dataset.table) : S.stage, p = svgPoint(e);
     drag = { kind: 'move', obj, el: tg || sg, dx: p.x - obj.x, dy: p.y - obj.y, isStage: !tg, g: tg ? geom(obj) : null };
     e.preventDefault(); return;
   }
   if (S.step === 4) {
-    const chip = e.target.closest('[data-gchip]'), seat = plan && plan.contains(e.target) ? e.target.closest('[data-seat]') : null;
-    if (chip) drag = { kind: 'guest', gid: chip.dataset.gchip, from: null, sx: e.clientX, sy: e.clientY };
+    const chip = e.target.closest('[data-gchip]'), inPlan = plan && plan.contains(e.target), seat = inPlan ? e.target.closest('[data-seat]') : null;
+    // On touch the list must stay scrollable, so only the grip starts a drag; a tap arrives as a click.
+    if (chip) { if (e.pointerType === 'mouse' || e.target.closest('[data-grip]')) drag = { kind: 'guest', gid: chip.dataset.gchip, from: null, sx: e.clientX, sy: e.clientY }; }
     else if (seat && S.assign[seat.dataset.seat]) drag = { kind: 'guest', gid: S.assign[seat.dataset.seat], from: seat.dataset.seat, sx: e.clientX, sy: e.clientY };
-    else if (plan && plan.contains(e.target)) {
-      const tg = e.target.closest('[data-table]'); UI.sel = tg ? tg.dataset.table : null; render();
-    }
+    else if (inPlan) drag = panFrom(e, seat && seat.dataset.seat, e.target.closest('[data-table]')?.dataset.table);
     if (drag) e.preventDefault();
   }
 });
+function panFrom(e, seat, table) {
+  const w = $('.canvasWrap');
+  return { kind: 'pan', seat, table, sx: e.clientX, sy: e.clientY, left: w.scrollLeft, top: w.scrollTop };
+}
 document.addEventListener('pointermove', e => {
   if (!drag) return;
+  if (drag.kind === 'pan') {
+    if (!drag.started && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 8) return;
+    drag.started = true;
+    const w = $('.canvasWrap'); w.scrollLeft = drag.left - (e.clientX - drag.sx); w.scrollTop = drag.top - (e.clientY - drag.sy);
+    return;
+  }
   if (drag.kind === 'move') {
     const p = svgPoint(e), o = drag.obj, nx = Math.round((p.x - drag.dx) / 10) * 10, ny = Math.round((p.y - drag.dy) / 10) * 10;
     const fits = drag.isStage ? (x, y) => stageFits(x, y) : (x, y) => tableFits(o, x, y, drag.g);
@@ -588,6 +694,14 @@ document.addEventListener('pointermove', e => {
 function endDrag(e, cancel) {
   if (!drag) return; const d = drag; drag = null;
   if (d.kind === 'move') { commit(); return; }
+  if (d.kind === 'pan') {
+    if (cancel || d.started || S.step !== 4) return;
+    // An unzoomed phone plan first zooms to the table; seats become tappable after that.
+    if (d.table && seatsTiny()) return selectTable(d.table);
+    if (d.seat) return tapSeat(d.seat);
+    UI.pick = null; selectTable(d.table || null);
+    return;
+  }
   if (d.kind === 'tile') {
     if (d.ghost) d.ghost.remove();
     if (cancel) return;
@@ -601,7 +715,11 @@ function endDrag(e, cancel) {
   document.querySelectorAll('.seat.hot').forEach(n => n.classList.remove('hot'));
   if (d.ghost) d.ghost.remove();
   if (cancel) return;
-  if (!d.started) { if (d.from) { UI.sel = parseKey(d.from).tid; render(); } return; }
+  if (!d.started) {
+    if (d.from) { const tid = parseKey(d.from).tid; if (seatsTiny()) selectTable(tid); else tapSeat(d.from); }
+    return;                                              // a chip tap is handled by the click event
+  }
+  dragEnded = Date.now();
   const el = document.elementFromPoint(e.clientX, e.clientY), seat = el?.closest('[data-seat]');
   if (seat) place(d.gid, seat.dataset.seat);
   else if (d.from && !el?.closest('#plan')) { delete S.assign[d.from]; commit(); }
@@ -614,7 +732,7 @@ function place(gid, key) {
   if (occ === gid) return;
   if (prev) delete S.assign[prev];
   if (occ) { if (prev) S.assign[prev] = occ; else toast(guest(occ).name + ' masadan çıkarıldı'); }
-  S.assign[key] = gid; UI.sel = parseKey(key).tid; commit();
+  S.assign[key] = gid; UI.sel = parseKey(key).tid; UI.pick = null; UI.just = key; commit();
 }
 
 /* ---------- Dışa aktarma ---------- */
