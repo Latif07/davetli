@@ -179,7 +179,7 @@ function sanitizeState(d) {
   }
   const s = d.stage || {}, st = base.stage;
   const stage = {
-    x: num(s.x, st.x, 0, W), y: num(s.y, st.y, 0, H), w: num(s.w, st.w, 100, W), h: num(s.h, st.h, 30, 300),
+    x: num(s.x, st.x, 0, W), y: num(s.y, st.y, 0, H), w: num(s.w, st.w, 100, 1500), h: num(s.h, st.h, 30, 300),
     label: str(s.label, st.label),
   };
   return { v: 1, event: str(d.event, base.event), step: num(d.step, 1, 1, 5), stage, tables, guests, cats, assign };
