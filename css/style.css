@@ -21,6 +21,8 @@ h3{margin:0 0 10px;font-family:var(--serif);font-size:17px;font-weight:700;color
 .brand svg{width:32px;height:32px}
 .evname{max-width:300px;font-family:var(--serif);font-size:17px;background:transparent;border-color:transparent;border-bottom-color:#8a5d72;border-radius:0;color:#fff6e8}
 .evname::placeholder{color:#cdb3bf}
+.undo{min-height:44px;padding:0 14px;border-radius:22px;border:1px solid #8a5d72;background:transparent;color:inherit;font:inherit;font-weight:600;white-space:nowrap;cursor:pointer;flex:none}
+.undo[hidden]{display:none}
 .stepper{display:flex;gap:6px;margin-left:auto}
 .step{min-height:var(--tap);min-width:var(--tap);border:1px solid #7a4a62;background:transparent;color:#f3e1e8;border-radius:999px;padding:4px 14px 4px 8px;cursor:pointer;display:flex;gap:8px;align-items:center;justify-content:center;white-space:nowrap}
 .step i{font-style:normal;width:26px;height:26px;border-radius:50%;background:#6a3851;display:grid;place-items:center;font-family:var(--serif);font-weight:700;flex:none}

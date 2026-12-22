@@ -22,7 +22,17 @@ function load() {
 }
 let S;                                                     // assigned after SHAPES/MAXSEAT are defined
 let saveT;
-function save() { clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { } }, 150); }
+/* Undo: snapshots of the plan taken on every save; the open step is not part of a change. */
+const undoStack = [];
+let lastSnap;
+const snap = () => JSON.stringify({ ...S, step: 0 });
+function record() {
+  const now = snap();
+  if (now === lastSnap) return;
+  undoStack.push(lastSnap); if (undoStack.length > 50) undoStack.shift();
+  lastSnap = now; $('#undo').hidden = false;
+}
+function save() { record(); clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { } }, 150); }
 
 const F = { q: '', cats: new Set(), status: 'all' };      // filtre (kaydedilmez)
 const UI = { shape: 'round', seats: 10, count: 1, sel: null, bulkErr: '', zoom: 1, pick: null, just: null, centre: null };
@@ -185,6 +195,7 @@ function sanitizeState(d) {
   return { v: 1, event: str(d.event, base.event), step: num(d.step, 1, 1, 5), stage, tables, guests, cats, assign };
 }
 S = load() || freshState();
+lastSnap = snap();
 
 /* ---------- Filtre ---------- */
 const filterOn = () => !!(F.q || F.cats.size || F.status !== 'all');
@@ -525,6 +536,12 @@ function askConfirm(message, onOk, okLabel = 'Sil') {
 }
 
 const act = {
+  undo() {
+    const prev = undoStack.pop(); if (!prev) return;
+    S = Object.assign(sanitizeState(JSON.parse(prev)), { step: S.step });
+    UI.sel = UI.pick = null; lastSnap = snap(); $('#undo').hidden = !undoStack.length;
+    commit(); toast('Geri alındı');
+  },
   step(el) { S.step = +el.dataset.n; UI.zoom = 1; UI.pick = null; save(); render(); window.scrollTo(0, 0); if ($('.side')) $('.side').scrollTop = 0; },
   template(el) {
     const tp = TEMPLATES[+el.dataset.n];
@@ -625,6 +642,7 @@ document.addEventListener('wheel', e => {
   e.preventDefault(); setZoom(UI.zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1), e.clientX, e.clientY);
 }, { passive: false });
 document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !e.target.closest('input,textarea,dialog')) { e.preventDefault(); act.undo(); return; }
   if (e.key === 'Escape' && UI.pick) { UI.pick = null; render(); return; }
   const chip = e.target.closest?.('[data-gchip]');
   if (chip && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); act.pick(chip); $(`[data-gchip="${chip.dataset.gchip}"]`)?.focus(); }
