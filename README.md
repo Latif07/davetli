@@ -1,6 +1,12 @@
-# Davetli — Oturma Planı
+# Davetli: Oturma Planı
 
-Etkinlikler için masa düzeni kurup misafirleri sürükle-bırak ile yerleştirmeye yarayan, kurulum gerektirmeyen web uygulaması.
+**Düğün, gala ve toplantılar için oturma planını telefondan kurun.** Masaları yerleştirin, misafirleri koltuklara oturtun, planı yazdırın. Kurulum ve hesap gerekmez; misafir listesi yalnız kendi tarayıcınızda kalır.
+
+## Hemen kullan
+
+- **[▶ Tarayıcıda dene](https://latif07.github.io/davetli/)**
+
+<img src="docs/ekran.jpg" alt="Davetli ana ekranı" width="300">
 
 ## Kullanım
 `index.html` dosyasını tarayıcıda açmanız yeterli. Veriler tarayıcıda (localStorage) saklanır.
@@ -17,3 +23,14 @@ Masa şekilleri: yuvarlak, kare, dikdörtgen, oval, yarım ay, ziyafet. Şekli p
 
 ## Yayınlama
 GitHub → Settings → Pages → Branch `main` / root.
+
+## Diğer uygulamalarımız
+
+| Uygulama | Ne işe yarar? | Bağlantı |
+|---|---|---|
+| **Kur'an Yolum** | Kur'an okumayı ve tecvidi adım adım öğretir | [Tarayıcıda dene](https://latif07.github.io/tecvid-ogren/) · [Android APK](https://github.com/Latif07/tecvid-ogren/releases/latest/download/tecvid-ogren.apk) |
+| **Siyer Yolum** | Peygamberimizin hayatı ve dört halife dönemi | [Tarayıcıda dene](https://latif07.github.io/siyer-yolum/) · [Android APK](https://github.com/Latif07/siyer-yolum/releases/latest/download/siyer-yolum.apk) |
+| **Poster Hazırlayıcı** | Etkinlik posterleri dakikalar içinde | [Tarayıcıda dene](https://latif07.github.io/GeneratePoster/) |
+| **Emoji Dedektif** | Çocuklar için emoji bulmaca oyunu | [Tarayıcıda dene](https://latif07.github.io/emoji-dedektif/) |
+
+Bütün çalışmalar: [LT Digital](https://ltdigital.pages.dev)
