@@ -224,6 +224,13 @@ table.gt input:hover,table.gt select:hover{border-color:var(--line)}
 @media (max-width:900px){
   .pickbar .btn{padding:6px 10px}
 }
+/* phone guest page: once there are guests, the list sits right under the add form */
+@media (max-width:900px){
+  .pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .guests-first>.stack{display:contents}
+  .guests-first>.glcard{order:1}
+  .guests-first>.stack>section{order:2}
+}
 /* phone in landscape: one slim header row, the plan keeps the height */
 @media (max-height:500px) and (orientation:landscape){
   .top{gap:8px;padding:4px 8px;flex-wrap:nowrap}

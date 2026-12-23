@@ -338,12 +338,12 @@ function guestRows() {
 const catOptions = sel => `<option value="">Kategorisiz</option>` + S.cats.map(c => `<option value="${c.id}"${c.id === sel ? ' selected' : ''}>${esc(c.name)}</option>`).join('');
 
 function view2() {
-  return `<div class="page"><div class="cols">
+  return `<div class="page"><div class="cols${S.guests.length ? ' guests-first' : ''}">
     <div class="stack">
     <form class="card" data-submit="addGuest"><h3>Misafir ekle</h3><p class="hint" style="margin-top:0">${PRIVACY}</p>
       <label class="fld">Ad Soyad<input id="gName" required autocomplete="off"></label>
-      <label class="fld">Unvan<input id="gTitle" autocomplete="off"></label>
-      <label class="fld">Kategori<select id="gCat">${catOptions('')}</select></label>
+      <div class="pair"><label class="fld">Unvan<input id="gTitle" autocomplete="off"></label>
+      <label class="fld">Kategori<select id="gCat">${catOptions('')}</select></label></div>
       <button class="btn wide">Ekle</button></form>
     <section class="card"><h3>Toplu ekle</h3>
       <p class="hint" style="margin-top:0">Her satıra bir misafir: <b>Ad Soyad; Unvan; Kategori</b> (Excel'den yapıştırabilirsiniz).</p>
@@ -352,7 +352,7 @@ function view2() {
       <div class="btns" style="margin-top:8px"><button class="btn" data-act="bulkAdd">Listeye ekle</button>
       <label class="btn ghost" style="cursor:pointer">CSV içe aktar<input type="file" accept=".csv,.txt" data-chg="csv" hidden></label></div></section>
     </div>
-    <section class="card"><h3>Misafirler (${S.guests.length})</h3>
+    <section class="card glcard"><h3>Misafirler (${S.guests.length})</h3>
       ${S.guests.length ? `<table class="gt"><thead><tr><th></th><th>Ad Soyad</th><th>Unvan</th><th>Kategori</th><th>Masa</th><th></th></tr></thead><tbody>${guestRows()}</tbody></table>` : '<div class="empty">Liste boş.</div>'}
     </section></div></div>`;
 }
