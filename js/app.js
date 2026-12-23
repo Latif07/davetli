@@ -32,7 +32,7 @@ function record() {
   undoStack.push(lastSnap); if (undoStack.length > 50) undoStack.shift();
   lastSnap = now; $('#undo').hidden = false;
 }
-function save() { record(); clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { } }, 150); }
+function save() { record(); clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(S)); $('#saveWarn').hidden = true; } catch { $('#saveWarn').hidden = false; } }, 150); }
 
 const F = { q: '', cats: new Set(), status: 'all' };      // filtre (kaydedilmez)
 const UI = { shape: 'round', seats: 10, count: 1, sel: null, bulkErr: '', zoom: 1, pick: null, just: null, centre: null };
@@ -277,6 +277,10 @@ function listHTML(draggable) {
 }
 
 /* ---------- Görünümler ---------- */
+const PRIVACY = 'Misafir listeniz yalnızca bu tarayıcıda saklanır, sunucuya gönderilmez.';
+const WELCOME = `<div class="welcome"><h2>Etkinliğinizin oturma planı</h2>
+  <p>Masaları kurun, misafirleri ekleyip koltuklara yerleştirin, planı yazdırın. Başlamak için bir <b>hazır salon düzeni</b> seçin.</p>
+  <p class="priv">${PRIVACY}</p></div>`;
 function view1() {
   const dups = {}; S.tables.forEach(t => dups[t.no] = (dups[t.no] || 0) + 1);
   const rows = sortedTables().map(t => `<div class="trow ${dups[t.no] > 1 ? 'dup' : ''}">
@@ -301,7 +305,7 @@ function view1() {
       <div class="row"><label>Genişlik<input type="number" min="100" max="1500" value="${S.stage.w}" data-chg="stage" data-f="w"></label>
       <label>Yükseklik<input type="number" min="30" max="300" value="${S.stage.h}" data-chg="stage" data-f="h"></label></div>
       <label class="fld">Yazı<input value="${esc(S.stage.label)}" data-chg="stageLabel"></label></section>
-  </aside><div class="stagecol">${zoomBar('Salon planı')}<div class="canvasWrap"><div class="planbox">${planSVG({ live: true, mode: 1 })}</div></div>
+  </aside><div class="stagecol">${zoomBar('Salon planı')}<div class="canvasWrap"><div class="planbox">${planSVG({ live: true, mode: 1 })}</div></div>${S.tables.length || S.guests.length ? '' : WELCOME}
   <p class="hint">Masaları ve sahneyi sürükleyerek yerleştirin; masalar üst üste binemez. Yuvarlak dışındaki masalar ↻ ile döner.</p></div></div>`;
 }
 
@@ -319,7 +323,7 @@ function shapeIcon(k) {
   return `<svg viewBox="0 0 56 40" width="56" height="40">${body}</svg>`;
 }
 function zoomBar(title) {
-  return `<div class="zoombar"><em>${title}</em><button class="x" data-act="zoomOut" title="Uzaklaştır" aria-label="Uzaklaştır">−</button><span id="zlabel">${Math.round(UI.zoom * 100)}%</span><button class="x" data-act="zoomIn" title="Yakınlaştır" aria-label="Yakınlaştır">+</button><button class="btn ghost sm" data-act="zoomFit">Sığdır</button></div>`;
+  return `<div class="zoombar"><em>${title}${narrow() ? '<small>İki parmakla yakınlaştırın</small>' : ''}</em><button class="x" data-act="zoomOut" title="Uzaklaştır" aria-label="Uzaklaştır">−</button><span id="zlabel">${Math.round(UI.zoom * 100)}%</span><button class="x" data-act="zoomIn" title="Yakınlaştır" aria-label="Yakınlaştır">+</button><button class="btn ghost sm" data-act="zoomFit">Sığdır</button></div>`;
 }
 
 function guestRows() {
@@ -336,7 +340,7 @@ const catOptions = sel => `<option value="">Kategorisiz</option>` + S.cats.map(c
 function view2() {
   return `<div class="page"><div class="cols">
     <div class="stack">
-    <form class="card" data-submit="addGuest"><h3>Misafir ekle</h3>
+    <form class="card" data-submit="addGuest"><h3>Misafir ekle</h3><p class="hint" style="margin-top:0">${PRIVACY}</p>
       <label class="fld">Ad Soyad<input id="gName" required autocomplete="off"></label>
       <label class="fld">Unvan<input id="gTitle" autocomplete="off"></label>
       <label class="fld">Kategori<select id="gCat">${catOptions('')}</select></label>
@@ -589,7 +593,7 @@ const act = {
   fclear() { F.q = ''; F.cats.clear(); F.status = 'all'; render(); },
   unassign(el) { const k = seatOfMap()[el.dataset.id]; if (k) delete S.assign[k]; UI.pick = null; commit(); },
   exPng: exportPng, exPrint: exportPrint, exCsv: exportCsv, exJson: exportJson,
-  reset() { if (confirm('Tüm plan (masalar ve misafirler) silinsin mi?')) { S = freshState(); S.step = 1; UI.sel = UI.pick = null; UI.zoom = 1; commit(); } },
+  reset() { askConfirm('Tüm plan (masalar ve misafirler) silinsin mi?', () => { S = freshState(); S.step = 1; UI.sel = UI.pick = null; UI.zoom = 1; commit(); }); },
 };
 const chg = {
   event(el) { S.event = el.value; save(); },
@@ -652,7 +656,24 @@ document.addEventListener('keydown', e => {
 function svgPoint(e) { const svg = $('#plan'), p = svg.createSVGPoint(); p.x = e.clientX; p.y = e.clientY; return p.matrixTransform(svg.getScreenCTM().inverse()); }
 let drag = null, dragEnded = 0;
 
+/* Two-finger zoom on the plan; a second finger cancels any one-finger drag. */
+const touches = new Map();
+let pinch = 0;
+const spread = () => { const [a, b] = [...touches.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; };
+function touchEnd(e) { touches.delete(e.pointerId); if (touches.size < 2) pinch = 0; }
+document.addEventListener('pointerup', touchEnd);
+document.addEventListener('pointercancel', touchEnd);
+
 document.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'touch') {
+    if (e.isPrimary) touches.clear();
+    if (e.target.closest('.canvasWrap')) touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (touches.size === 2) {
+      if (drag && drag.kind === 'move') commit();
+      drag = null; pinch = spread().d; e.preventDefault(); return;
+    }
+    if (touches.size > 2) return;
+  }
   if (e.button !== 0) return;
   const plan = $('#plan');
   const tile = S.step === 1 && e.target.closest('[data-tile]');
@@ -678,6 +699,12 @@ function panFrom(e, seat, table) {
   return { kind: 'pan', seat, table, sx: e.clientX, sy: e.clientY, left: w.scrollLeft, top: w.scrollTop };
 }
 document.addEventListener('pointermove', e => {
+  if (touches.has(e.pointerId)) touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pinch && touches.size === 2) {
+    const s = spread();
+    if (Math.abs(s.d - pinch) > 4) { setZoom(UI.zoom * s.d / pinch, s.x, s.y); pinch = s.d; }
+    return;
+  }
   if (!drag) return;
   if (drag.kind === 'pan') {
     if (!drag.started && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 8) return;

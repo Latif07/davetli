@@ -5,15 +5,27 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#4a1f35">
   <title>Davetli — Oturma Planı</title>
-  <meta name="claude:search" content="Etkinlikler için oturma planı hazırlama aracı. Yuvarlak veya dikdörtgen masalar ve bir sahne yerleştirilir, misafir listesi (isim, unvan, kategori) girilir, kategoriye göre filtrelenir ve misafirler sürükle-bırak ile masalara oturtulur. Hazır salon düzenleri ve beş adımlı bir arayüzü var. Seating chart veya masa düzeni planlayıcısı olarak da bilinir.">  <link rel="stylesheet" href="css/style.css">
+  <meta name="claude:search" content="Etkinlikler için oturma planı hazırlama aracı. Yuvarlak veya dikdörtgen masalar ve bir sahne yerleştirilir, misafir listesi (isim, unvan, kategori) girilir, kategoriye göre filtrelenir ve misafirler sürükle-bırak ile masalara oturtulur. Hazır salon düzenleri ve beş adımlı bir arayüzü var. Seating chart veya masa düzeni planlayıcısı olarak da bilinir.">
+  <meta name="description" content="Düğün, gala ve toplantılar için ücretsiz oturma planı aracı: masaları kurun, misafirleri yerleştirin, PDF veya Excel olarak alın.">
+  <link rel="canonical" href="https://latif07.github.io/davetli/">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="tr_TR">
+  <meta property="og:title" content="Davetli — Oturma Planı">
+  <meta property="og:description" content="Masaları kurun, misafirleri yerleştirin, planı yazdırın.">
+  <meta property="og:url" content="https://latif07.github.io/davetli/">
+  <meta property="og:image" content="https://latif07.github.io/davetli/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
   <header class="top">
     <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="7" fill="none" stroke="currentColor" stroke-width="2"/><g fill="currentColor"><circle cx="16" cy="4" r="3"/><circle cx="26.4" cy="10" r="3"/><circle cx="26.4" cy="22" r="3"/><circle cx="16" cy="28" r="3"/><circle cx="5.6" cy="22" r="3"/><circle cx="5.6" cy="10" r="3"/></g></svg>Davetli</div>
     <input id="eventName" class="evname" data-chg="event" placeholder="Etkinlik adı" aria-label="Etkinlik adı">
-    <button id="undo" class="undo" data-act="undo" hidden>↶ Geri al</button>
+    <button id="undo" class="undo" data-act="undo" aria-label="Geri al" title="Geri al" hidden>↶<span> Geri al</span></button>
     <nav id="stepper" class="stepper"></nav>
   </header>
+  <div id="saveWarn" class="savewarn" role="alert" hidden>Plan bu tarayıcıya kaydedilemiyor. Kaybetmemek için <b>5. Dışa aktar</b> adımından “Planı kaydet” ile dosyaya alın.</div>
   <main id="view"></main>
   <dialog id="confirm" class="card" aria-labelledby="confirmText">
     <form method="dialog">

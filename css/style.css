@@ -157,6 +157,15 @@ table.gt input:hover,table.gt select:hover{border-color:var(--line)}
 #confirm .btn{min-width:88px}
 
 #printArea{display:none}
+.savewarn{background:#fdeadf;color:var(--bad);border-bottom:1px solid var(--bad);padding:8px 14px;flex:none}
+.savewarn[hidden]{display:none}
+.stagecol{position:relative}
+.welcome{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(420px,calc(100% - 40px));background:var(--panel);border:1px solid var(--brass-l);border-radius:var(--r);padding:16px 20px;text-align:center;pointer-events:none;box-shadow:0 8px 24px rgba(52,31,46,.12)}
+.welcome h2{margin:0 0 6px;font-family:var(--serif);font-size:20px;color:var(--plum)}
+.welcome p{margin:0 0 6px}
+.welcome .priv{margin:0;font-size:12px;color:var(--mute)}
+.zoombar small{display:block;font-size:11px;font-style:normal;color:var(--mute);font-family:system-ui,sans-serif}
+@media (min-width:901px){#toast{left:auto;right:20px;bottom:64px;transform:translateY(30px)}#toast.on{transform:none}}
 @media (max-width:900px){
   input,select,textarea{font-size:16px}
   .cols{grid-template-columns:minmax(0,1fr)}
@@ -179,6 +188,11 @@ table.gt input:hover,table.gt select:hover{border-color:var(--line)}
   .side .chip{flex:none}
 }
 @media (max-width:600px){
+  .undo{padding:0;width:44px;font-size:20px}
+  .undo span{display:none}
+  .welcome{padding:10px 14px}
+  .welcome h2{font-size:17px}
+  .welcome p{font-size:13px}
   table.gt,table.gt tbody{display:block}
   table.gt thead{display:none}
   table.gt tr{display:grid;grid-template-columns:28px minmax(0,1fr) 44px;border-top:1px solid var(--line);padding:6px 0;align-items:center}
