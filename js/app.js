@@ -259,7 +259,7 @@ function filterBar() {
   const chip = (id, name, color) => `<button class="chip ${F.cats.has(id) ? 'on' : ''}" style="--c:${color}" data-act="fcat" data-id="${id}">${esc(name)}<b>${counts[id] || 0}</b></button>`;
   return `<div class="filters">
     <input id="fSearch" data-inp="search" placeholder="İsim veya unvan ara…" value="${esc(F.q)}">
-    <div class="chips">${S.cats.map(c => chip(c.id, c.name, c.color)).join('')}${counts._ ? chip('_', 'Kategorisiz', '#64748b') : ''}</div>
+    <div class="chips">${S.cats.filter(c => S.step !== 4 || counts[c.id] || F.cats.has(c.id)).map(c => chip(c.id, c.name, c.color)).join('')}${counts._ ? chip('_', 'Kategorisiz', '#64748b') : ''}</div>
     <div class="row"><select data-chg="fstatus"><option value="all"${F.status === 'all' ? ' selected' : ''}>Tüm misafirler</option><option value="unplaced"${F.status === 'unplaced' ? ' selected' : ''}>Yerleşmemiş</option><option value="placed"${F.status === 'placed' ? ' selected' : ''}>Yerleşmiş</option></select>
     ${filterOn() ? '<button class="btn ghost sm" data-act="fclear">Temizle</button>' : ''}</div></div>`;
 }
@@ -329,8 +329,8 @@ function zoomBar(title) {
 function guestRows() {
   const sm = seatOfMap();
   return S.guests.map((g, i) => `<tr><td class="n">${i + 1}</td>
-    <td><input value="${esc(g.name)}" data-chg="guest" data-f="name" data-id="${g.id}"></td>
-    <td><input value="${esc(g.title)}" data-chg="guest" data-f="title" data-id="${g.id}"></td>
+    <td><input value="${esc(g.name)}" aria-label="Ad Soyad" data-chg="guest" data-f="name" data-id="${g.id}"></td>
+    <td><input value="${esc(g.title)}" placeholder="Unvan" aria-label="Unvan" data-chg="guest" data-f="title" data-id="${g.id}"></td>
     <td><select data-chg="guest" data-f="cat" data-id="${g.id}">${catOptions(g.cat)}</select></td>
     <td>${sm[g.id] ? `<span class="tag">${labelOfKey(sm[g.id])}</span>` : ''}</td>
     <td><button class="x" data-act="delGuest" data-id="${g.id}" title="Sil">×</button></td></tr>`).join('');
