@@ -137,7 +137,7 @@ function applyTemplate(tp) {
   S.stage = { ...S.stage, y: 20, h: 70, ...tp.stage };
 }
 function templatePreview(tp) {
-  let s = `<svg viewBox="0 0 ${W} ${H}" aria-hidden="true"><rect x="${tp.stage.x}" y="20" width="${tp.stage.w}" height="70" rx="10" fill="#4a1f35"/>`;
+  let s = `<svg viewBox="0 0 ${W} ${H}" aria-hidden="true"><rect x="${tp.stage.x}" y="20" width="${tp.stage.w}" height="70" rx="10" fill="#16365c"/>`;
   for (const t of templateTables(tp)) {
     const g = geom(t), b = g.body;
     const at = 'fill="#b08945"';
@@ -214,23 +214,23 @@ function planSVG(o = {}) {
   const serif = 'font-family="Palatino Linotype,Palatino,Georgia,serif"';
   let s = live
     ? `<svg id="plan" viewBox="${vb.join(' ')}" xmlns="http://www.w3.org/2000/svg" style="width:${UI.zoom * 100}%">`
-    : `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb.join(' ')}" width="${vb[2]}" height="${vb[3]}">` + `<rect x="${vb[0]}" y="${vb[1]}" width="${vb[2]}" height="${vb[3]}" fill="#fbf4e6"/>`;
-  if (o.title) s += `<text x="${vb[0] + vb[2] / 2}" y="${vb[1] + 34}" text-anchor="middle" font-size="26" font-weight="700" fill="#4a1f35" ${serif}>${esc(o.title)}</text>`;
-  s += `<g data-stage="1"><rect x="${st.x}" y="${st.y}" width="${st.w}" height="${st.h}" rx="10" fill="#4a1f35" stroke="#c9a45c" stroke-width="4"/>` +
+    : `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb.join(' ')}" width="${vb[2]}" height="${vb[3]}">` + `<rect x="${vb[0]}" y="${vb[1]}" width="${vb[2]}" height="${vb[3]}" fill="#f1f6fc"/>`;
+  if (o.title) s += `<text x="${vb[0] + vb[2] / 2}" y="${vb[1] + 34}" text-anchor="middle" font-size="26" font-weight="700" fill="#16365c" ${serif}>${esc(o.title)}</text>`;
+  s += `<g data-stage="1"><rect x="${st.x}" y="${st.y}" width="${st.w}" height="${st.h}" rx="10" fill="#16365c" stroke="#c9a45c" stroke-width="4"/>` +
     `<text x="${st.x + st.w / 2}" y="${st.y + st.h / 2 + 7}" text-anchor="middle" font-size="22" font-weight="700" letter-spacing="8" fill="#f6e3b4" ${serif}>${esc(st.label)}</text></g>`;
   for (const t of S.tables) {
     const g = geom(t), n = filled(t), sel = o.sel === t.id;
     s += `<g data-table="${t.id}" transform="translate(${t.x} ${t.y})">`;
-    const stroke = sel ? '#a8432c' : '#b08945', sw = sel ? 6 : 3;
-    const bd = g.body, at = `class="tb" fill="${sel ? '#fdeadf' : '#fffdf8'}" stroke="${stroke}" stroke-width="${sw}"`;
+    const stroke = sel ? '#1f6fb2' : '#b08945', sw = sel ? 6 : 3;
+    const bd = g.body, at = `class="tb" fill="${sel ? '#e3f0fc' : '#fcfdff'}" stroke="${stroke}" stroke-width="${sw}"`;
     s += `<g transform="rotate(${g.rot})">` +
       (bd.type === 'round' ? `<circle r="${bd.r}" ${at}/>` :
         bd.type === 'oval' ? `<ellipse rx="${bd.rx}" ry="${bd.ry}" ${at}/>` :
         bd.type === 'half' ? `<path d="M ${-bd.r} 0 A ${bd.r} ${bd.r} 0 0 1 ${bd.r} 0 Z" ${at}/>` :
         `<rect x="${-bd.w / 2}" y="${-bd.h / 2}" width="${bd.w}" height="${bd.h}" rx="8" ${at}/>`) + `</g>`;
     const ly = g.label.y, two = o.mode === 4 || !live;
-    s += `<text x="${g.label.x}" y="${ly + (two ? 2 : 8)}" text-anchor="middle" font-size="${t.no > 99 ? 20 : 26}" font-weight="700" fill="#4a1f35" ${serif}>${t.no}</text>`;
-    if (two) s += `<text x="${g.label.x}" y="${ly + 20}" text-anchor="middle" font-size="12" fill="${n === t.seats ? '#3f7a46' : '#76616c'}" ${font}>${n}/${t.seats}</text>`;
+    s += `<text x="${g.label.x}" y="${ly + (two ? 2 : 8)}" text-anchor="middle" font-size="${t.no > 99 ? 20 : 26}" font-weight="700" fill="#16365c" ${serif}>${t.no}</text>`;
+    if (two) s += `<text x="${g.label.x}" y="${ly + 20}" text-anchor="middle" font-size="12" fill="${n === t.seats ? '#3f7a46' : '#5c6b7c'}" ${font}>${n}/${t.seats}</text>`;
     g.seats.forEach((p, i) => {
       const gid = S.assign[t.id + ':' + i], gu = gid && guest(gid);
       const dim = gu && o.dim && filterOn() && !matches(gu);
@@ -240,7 +240,7 @@ function planSVG(o = {}) {
       s += `<g class="seat${state}" data-seat="${key}"${dim ? ' opacity=".25"' : ''}>` +
         (gu ? `<title>${esc(gu.name)}${gu.title ? ' — ' + esc(gu.title) : ''}</title>` : '') +
         (live ? `<circle cx="${p.x}" cy="${p.y}" r="19" fill="transparent"/>` : '') +
-        `<circle class="dot" cx="${p.x}" cy="${p.y}" r="16" fill="${gu ? catColor(gu) : open ? '#e9f0df' : '#fff'}" stroke="${gu ? '#fff' : open ? '#6f7f5c' : '#a89478'}" stroke-width="2"${gu ? '' : ' stroke-dasharray="4 3"'}/>` +
+        `<circle class="dot" cx="${p.x}" cy="${p.y}" r="16" fill="${gu ? catColor(gu) : open ? '#e9f0df' : '#fff'}" stroke="${gu ? '#fff' : open ? '#6f7f5c' : '#8ba0b6'}" stroke-width="2"${gu ? '' : ' stroke-dasharray="4 3"'}/>` +
         (gu ? `<text x="${p.x}" y="${p.y + 4}" text-anchor="middle" font-size="11" font-weight="700" fill="#fff" ${font}>${esc(initials(gu.name))}</text>` : '') + `</g>`;
     });
     s += `</g>`;
@@ -311,7 +311,7 @@ function view1() {
 
 const shapeOptions = sel => Object.keys(SHAPES).map(k => `<option value="${k}"${k === sel ? ' selected' : ''}>${SHAPES[k]}</option>`).join('');
 function shapeIcon(k) {
-  const a = 'fill="#fffdf8" stroke="#b08945" stroke-width="2"', d = (x, y) => `<circle cx="${x}" cy="${y}" r="3.5" fill="#6a3851"/>`;
+  const a = 'fill="#fcfdff" stroke="#b08945" stroke-width="2"', d = (x, y) => `<circle cx="${x}" cy="${y}" r="3.5" fill="#2c5580"/>`;
   const body = {
     round: `<circle cx="28" cy="20" r="11" ${a}/>${d(28, 5)}${d(43, 20)}${d(28, 35)}${d(13, 20)}`,
     square: `<rect x="18" y="10" width="20" height="20" rx="3" ${a}/>${d(28, 5)}${d(28, 35)}${d(13, 20)}${d(43, 20)}`,
