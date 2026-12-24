@@ -185,12 +185,10 @@ test('every shape has one separate place per person for any party size', async (
   assert.deepEqual(await crowded(page, sizes(['oval'], 1, 13)), []);
 });
 
-test('seats of a large oval table do not overlap',
-  { todo: 'BUG js/app.js:74-76 oval seats are spaced by equal angle, so from 14 people they overlap at the ends (13.8 apart at 30, seats are 32 wide)' },
-  async () => {
-    const page = await open();
-    assert.deepEqual(await crowded(page, sizes(['oval'], 14, 30)), []);
-  });
+test('seats of a large oval table do not overlap', async () => {
+  const page = await open();
+  assert.deepEqual(await crowded(page, sizes(['oval'], 14, 30)), []);
+});
 
 test('the seat and count boxes are used, and a full hall stops with a message', async () => {
   const page = await open();
