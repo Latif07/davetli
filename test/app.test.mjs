@@ -447,14 +447,12 @@ test('a CSV file with a byte order mark is imported', async () => {
   assert.equal(await toast(page), '1 misafir içe aktarıldı');
 });
 
-test('a header row starting with a capital "İsim" is not imported as a guest',
-  { todo: 'BUG js/app.js:522 the header pattern /isim/i does not match the Turkish capital İ, so "İsim" becomes a guest' },
-  async () => {
-    const page = await open(plan({ step: 2, guests: [], assign: {} }));
-    await page.fill('#bulk', 'İsim;Unvan\nEce Örnek;Mimar');
-    await page.click('[data-act="bulkAdd"]');
-    assert.deepEqual((await st(page)).guests.map(g => g.name), ['Ece Örnek']);
-  });
+test('a header row starting with a capital "İsim" is not imported as a guest', async () => {
+  const page = await open(plan({ step: 2, guests: [], assign: {} }));
+  await page.fill('#bulk', 'İsim;Unvan\nEce Örnek;Mimar');
+  await page.click('[data-act="bulkAdd"]');
+  assert.deepEqual((await st(page)).guests.map(g => g.name), ['Ece Örnek']);
+});
 
 /* ---------- Step 3: filter and categories ---------- */
 

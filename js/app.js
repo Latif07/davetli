@@ -524,7 +524,7 @@ function parseCSV(text) {
 }
 function importRows(text) {
   let rows = parseCSV(text);
-  if (rows.length && /^(ad|ad soyad|isim|name)$/i.test(rows[0][0])) rows = rows.slice(1);
+  if (rows.length && /^(ad|ad soyad|[iİ]s[iİ]m|name)$/i.test(rows[0][0])) rows = rows.slice(1);
   let n = 0;
   for (const r of rows) { if (!r[0]) continue; S.guests.push({ id: uid(), name: r[0], title: r[1] || '', cat: category(r[2] || '') }); n++; }
   return n;
