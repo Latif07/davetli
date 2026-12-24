@@ -21,6 +21,9 @@ Hazır salon düzenleri (düğün, gala, kır düğünü, nişan/kına, U toplan
 
 Masa şekilleri: yuvarlak, kare, dikdörtgen, oval, yarım ay, ziyafet. Şekli panelden plana sürükleyin; masalar üst üste binemez; zoom için +/−, Ctrl+tekerlek.
 
+## Testler
+`npm ci && npx playwright install chromium && npm test` (tarayıcı testleri; satır kapsamı %90'ın altındaysa başarısız olur).
+
 ## Yayınlama
 GitHub → Settings → Pages → Branch `main` / root.
 

@@ -1,0 +1,12 @@
+{
+  "name": "davetli",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node scripts/test.mjs"
+  },
+  "devDependencies": {
+    "monocart-coverage-reports": "^2.13.2",
+    "playwright": "1.63.0"
+  }
+}
