@@ -76,7 +76,13 @@ function geom(t) {
     body = { type: 'rect', w: s, h: s }; ext = [-s / 2, -s / 2, s / 2, s / 2];
   } else if (t.shape === 'oval') {
     const b = 66, a = Math.sqrt(Math.max(0, 2 * Math.pow(38 * n / (2 * Math.PI), 2) - b * b)), rx = Math.max(70, Math.round(a - 22)), ry = 44;
-    for (let i = 0; i < n; i++) { const an = -Math.PI / 2 + i * 2 * Math.PI / n; seats.push({ x: (rx + 22) * Math.cos(an), y: (ry + 22) * Math.sin(an) }); }
+    // Seats are spaced by distance along the edge: equal angles would crowd the ends of a long table.
+    const A = rx + 22, B = ry + 22, step = 2 * Math.PI / 720, len = [0];
+    for (let k = 1; k <= 720; k++) { const m = -Math.PI / 2 + (k - .5) * step; len.push(len[k - 1] + step * Math.hypot(A * Math.sin(m), B * Math.cos(m))); }
+    for (let i = 0, k = 1; i < n; i++) {
+      const d = i * len[720] / n; while (len[k] < d) k++;
+      const an = -Math.PI / 2 + (k - (len[k] - d) / (len[k] - len[k - 1])) * step; seats.push({ x: A * Math.cos(an), y: B * Math.sin(an) });
+    }
     body = { type: 'oval', rx, ry }; ext = [-rx, -ry, rx, ry];
   } else if (t.shape === 'half') {
     const r = Math.max(40, Math.round(38 * n / Math.PI) - 22), R = r + 22;
