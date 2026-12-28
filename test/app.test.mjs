@@ -800,3 +800,126 @@ test('an empty plan can still be opened at every step', async () => {
   assert.match(await page.textContent('.cardsGrid'), /Masa yok/);
   assert.deepEqual(page.errors, []);
 });
+
+/* ---------- Backup reminder ---------- */
+
+const BACKUP = 'oturma-plani-yedek-v1';
+const DAYS = 24 * 60 * 60 * 1000;
+const bar = page => page.locator('#backupBar');
+const backupState = page => page.evaluate(key => JSON.parse(localStorage.getItem(key)), BACKUP);
+// A reminder record written before the first load; reloads keep what the app stored since.
+const aged = (record, options = {}) => ({
+  ...options,
+  setup: p => p.addInitScript(([key, value]) => {
+    if (!sessionStorage.getItem('aged')) { localStorage.setItem(key, value); sessionStorage.setItem('aged', '1'); }
+  }, [BACKUP, JSON.stringify({ saved: null, last: 0, changes: 0, since: 0, snooze: 0, ...record })]),
+});
+const old = () => ({ since: Date.now() - 4 * DAYS });
+const renameEvent = async (page, name) => {
+  await page.fill('#eventName', name);
+  await page.press('#eventName', 'Tab');
+};
+
+test('no backup reminder on an empty plan or a plan without guests', async () => {
+  for (const state of [undefined, plan({ guests: [], assign: {} })]) {
+    const page = await open(state, aged({ ...old(), changes: 50 }));
+    await go(page, 2);
+    assert.ok(await bar(page).isHidden());
+  }
+});
+
+test('an existing plan is not nagged at once, but after some days', async () => {
+  const page = await open(plan());
+  assert.ok(await bar(page).isHidden());
+  assert.ok((await backupState(page)).since > 0);
+  await page.evaluate(days => { const now = Date.now(); Date.now = () => now + days; }, 4 * DAYS);
+  await go(page, 5);
+  assert.ok(await bar(page).isVisible());
+});
+
+test('many changes bring the reminder at the next step, not in the middle of editing', async () => {
+  const page = await open(plan({ step: 5 }));
+  for (let i = 0; i < 9; i++) await renameEvent(page, `Gece ${i}`);
+  await go(page, 2);
+  assert.ok(await bar(page).isHidden());
+  await renameEvent(page, 'Onuncu');
+  assert.ok(await bar(page).isHidden());
+  await go(page, 3);
+  assert.ok(await bar(page).isVisible());
+});
+
+test('the reminder button saves the same JSON and the reminder stays away', async () => {
+  const page = await open(plan(), aged(old()));
+  const file = await download(page, () => page.click('[data-act="backupNow"]'));
+  assert.equal(file.name, 'deneme-gecesi.json');
+  assert.deepEqual(JSON.parse(file.data.toString('utf8')), await st(page));
+  assert.ok(await bar(page).isHidden());
+  assert.equal(await toast(page), 'Yedek indirildi');
+  await page.reload();
+  await go(page, 5);
+  assert.ok(await bar(page).isHidden());
+  assert.deepEqual([(await backupState(page)).changes, (await backupState(page)).since], [0, 0]);
+});
+
+test('the export page button and loading a file both count as a backup', async () => {
+  const page = await open(plan({ step: 5 }), aged(old()));
+  const file = await download(page, () => page.click('[data-act="exJson"]'));
+  assert.ok(await bar(page).isHidden());
+  await renameEvent(page, 'Başka');
+  await page.setInputFiles('[data-chg="jsonload"]', { name: 'p.json', mimeType: 'application/json', buffer: file.data });
+  await page.waitForFunction(() => document.querySelector('#toast').textContent === 'Plan yüklendi');
+  const state = await backupState(page);
+  assert.deepEqual([state.changes, state.since, state.saved === state.last], [0, 0, true]);
+});
+
+test('changes undone back to the exported plan are not reminded', async () => {
+  const page = await open(plan({ step: 5 }));
+  await download(page, () => page.click('[data-act="exJson"]'));
+  await renameEvent(page, 'Geçici');
+  await page.click('#undo');
+  const state = await backupState(page);
+  assert.deepEqual([state.changes, state.since], [0, 0]);
+});
+
+test('“Sonra” hides the reminder for some days', async () => {
+  const page = await open(plan(), aged(old()));
+  await page.click('[data-act="backupLater"]');
+  assert.ok(await bar(page).isHidden());
+  await page.reload();
+  assert.ok(await bar(page).isHidden());
+  await page.evaluate(days => { const now = Date.now(); Date.now = () => now + days; }, 4 * DAYS);
+  await go(page, 2);
+  assert.ok(await bar(page).isVisible());
+});
+
+test('a new plan removes the reminder and starts over', async () => {
+  const page = await open(plan(), aged({ ...old(), snooze: 1 }));
+  await go(page, 5);
+  await page.click('[data-act="reset"]');
+  await page.accept();
+  assert.ok(await bar(page).isHidden());
+  assert.equal((await backupState(page)).since, 0);
+  assert.equal((await backupState(page)).snooze, 0);
+});
+
+test('an unreadable reminder record is replaced, and blocked storage does not break the button', async () => {
+  const broken = await open(plan(), { setup: p => p.addInitScript(key => localStorage.setItem(key, '{nope'), BACKUP) });
+  assert.ok((await backupState(broken)).since > 0);
+  const page = await open(plan(), aged(old()));
+  await page.evaluate(() => { Storage.prototype.setItem = () => { throw new Error('full'); }; });
+  await download(page, () => page.click('[data-act="backupNow"]'));
+  assert.ok(await bar(page).isHidden());
+  assert.deepEqual([...broken.errors, ...page.errors], []);
+});
+
+test('on a phone the reminder has finger-sized buttons and fits the screen', async () => {
+  for (const step of [1, 4, 5]) {
+    const page = await open(plan({ step }), aged(old(), PHONE));
+    for (const action of ['backupNow', 'backupLater']) {
+      const box = await page.locator(`[data-act="${action}"]`).boundingBox();
+      assert.ok(box.width >= 44 && box.height >= 44 && box.x >= 0 && box.x + box.width <= 390, `${step} ${action}`);
+    }
+    assert.ok((await bar(page).boundingBox()).height <= 70);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= 390));
+  }
+});

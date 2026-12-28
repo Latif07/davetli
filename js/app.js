@@ -32,7 +32,7 @@ function record() {
   undoStack.push(lastSnap); if (undoStack.length > 50) undoStack.shift();
   lastSnap = now; $('#undo').hidden = false;
 }
-function save() { record(); clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(S)); $('#saveWarn').hidden = true; } catch { $('#saveWarn').hidden = false; } }, 150); }
+function save() { record(); trackBackup(); clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(S)); $('#saveWarn').hidden = true; } catch { $('#saveWarn').hidden = false; } }, 150); }
 
 const F = { q: '', cats: new Set(), status: 'all' };      // filtre (kaydedilmez)
 const UI = { shape: 'round', seats: 10, count: 1, sel: null, bulkErr: '', zoom: 1, pick: null, just: null, centre: null };
@@ -202,6 +202,45 @@ function sanitizeState(d) {
 }
 S = load() || freshState();
 lastSnap = snap();
+
+/* ---------- Backup reminder ---------- */
+/* Kept under its own key, so the plan and the exported JSON keep their format. */
+const BACKUP_KEY = 'oturma-plani-yedek-v1';
+const DAY = 24 * 60 * 60 * 1000;
+const BACKUP_AFTER_CHANGES = 10, BACKUP_AFTER = 3 * DAY, BACKUP_SNOOZE = 3 * DAY;
+function hashPlan() {                                      // FNV-1a
+  let h = 0x811c9dc5;
+  for (const ch of snap()) h = Math.imul(h ^ ch.codePointAt(0), 0x01000193);
+  return h >>> 0;
+}
+function loadBackup() {
+  try { const b = JSON.parse(localStorage.getItem(BACKUP_KEY)); if (b && typeof b === 'object') return b; } catch { }
+  return null;
+}
+function storeBackup() { try { localStorage.setItem(BACKUP_KEY, JSON.stringify(backup)); } catch { } }   // #saveWarn already reports blocked storage
+let backup = loadBackup();
+if (!backup) {                                             // a plan made before the reminder starts ageing now
+  backup = { saved: null, last: hashPlan(), changes: 0, since: S.guests.length ? Date.now() : 0, snooze: 0 };
+  if (S.guests.length) storeBackup();
+}
+function trackBackup() {
+  const h = hashPlan(); if (h === backup.last) return;
+  backup.last = h;
+  if (h === backup.saved || (!S.guests.length && !S.tables.length)) { backup.changes = 0; backup.since = 0; backup.snooze = 0; }
+  else { backup.changes = (backup.changes || 0) + 1; backup.since ||= Date.now(); }
+  storeBackup();
+}
+function markBackedUp() {
+  const h = hashPlan();
+  backup = { saved: h, last: h, changes: 0, since: 0, snooze: 0 }; storeBackup();
+  $('#backupBar').hidden = true;
+}
+function backupDue() {
+  if (!S.guests.length || Date.now() < backup.snooze || hashPlan() === backup.saved) return false;
+  return backup.changes >= BACKUP_AFTER_CHANGES || (backup.since > 0 && Date.now() - backup.since >= BACKUP_AFTER);
+}
+// Shown only on load and on a step change, so the page never shifts under a finger mid-edit.
+function showBackupBar() { $('#backupBar').hidden = !backupDue(); }
 
 /* ---------- Filtre ---------- */
 const filterOn = () => !!(F.q || F.cats.size || F.status !== 'all');
@@ -428,6 +467,7 @@ function render() {
   const sd = $('.side'), ss = sd ? sd.scrollTop : 0, ws = window.scrollY;
   const cw = $('.canvasWrap'), cl = cw ? cw.scrollLeft : 0, ct = cw ? cw.scrollTop : 0;
   if (UI.pick && !guest(UI.pick)) UI.pick = null;
+  if (!S.guests.length) $('#backupBar').hidden = true;
   document.body.classList.toggle('fit', S.step === 1 || S.step === 4);
   $('#stepper').innerHTML = STEPS.map((n, i) => `<button class="step ${S.step === i + 1 ? 'on' : ''}" data-act="step" data-n="${i + 1}"${S.step === i + 1 ? ' aria-current="step"' : ''}><i>${i + 1}</i>${n}</button>`).join('');
   $('#view').innerHTML = [null, view1, view2, view3, view4, view5][S.step]();
@@ -552,7 +592,7 @@ const act = {
     UI.sel = UI.pick = null; lastSnap = snap(); $('#undo').hidden = !undoStack.length;
     commit(); toast('Geri alındı');
   },
-  step(el) { S.step = +el.dataset.n; UI.zoom = 1; UI.pick = null; save(); render(); window.scrollTo(0, 0); if ($('.side')) $('.side').scrollTop = 0; },
+  step(el) { S.step = +el.dataset.n; UI.zoom = 1; UI.pick = null; save(); showBackupBar(); render(); window.scrollTo(0, 0); if ($('.side')) $('.side').scrollTop = 0; },
   template(el) {
     const tp = TEMPLATES[+el.dataset.n];
     const apply = () => { applyTemplate(tp); UI.zoom = 1; UI.sel = null; commit(); toast(tp.name + ' hazır'); };
@@ -599,6 +639,8 @@ const act = {
   fclear() { F.q = ''; F.cats.clear(); F.status = 'all'; render(); },
   unassign(el) { const k = seatOfMap()[el.dataset.id]; if (k) delete S.assign[k]; UI.pick = null; commit(); },
   exPng: exportPng, exPrint: exportPrint, exCsv: exportCsv, exJson: exportJson,
+  backupNow() { exportJson(); toast('Yedek indirildi'); },
+  backupLater() { backup.snooze = Date.now() + BACKUP_SNOOZE; storeBackup(); $('#backupBar').hidden = true; },
   reset() { askConfirm('Tüm plan (masalar ve misafirler) silinsin mi?', () => { S = freshState(); S.step = 1; UI.sel = UI.pick = null; UI.zoom = 1; commit(); }); },
 };
 const chg = {
@@ -624,7 +666,7 @@ const chg = {
   csv(el) { const f = el.files[0]; if (!f) return; f.text().then(t => { const n = importRows(t.replace(/^﻿/, '')); toast(n + ' misafir içe aktarıldı'); commit(); }); },
   jsonload(el) {
     const f = el.files[0]; if (!f) return;
-    f.text().then(t => { try { const d = JSON.parse(t); if (!d || !Array.isArray(d.guests)) throw 0; const next = sanitizeState(d); if (!next) throw 0; S = Object.assign(next, { step: 5 }); UI.sel = null; commit(); toast('Plan yüklendi'); } catch { toast('Geçersiz plan dosyası'); } });
+    f.text().then(t => { try { const d = JSON.parse(t); if (!d || !Array.isArray(d.guests)) throw 0; const next = sanitizeState(d); if (!next) throw 0; S = Object.assign(next, { step: 5 }); UI.sel = null; commit(); markBackedUp(); toast('Plan yüklendi'); } catch { toast('Geçersiz plan dosyası'); } });
   },
 };
 const submit = {
@@ -816,7 +858,7 @@ function exportCsv() {
   S.guests.filter(g => !sm[g.id]).forEach(g => lines.push(['Yerleşmedi', '', g.name, g.title, catName(g)]));
   download(fname('csv'), '﻿' + lines.map(r => r.map(q).join(';')).join('\r\n'), 'text/csv;charset=utf-8');
 }
-function exportJson() { download(fname('json'), JSON.stringify(S, null, 1), 'application/json'); }
+function exportJson() { download(fname('json'), JSON.stringify(S, null, 1), 'application/json'); markBackedUp(); }
 function exportPrint() {
   const sm = seatOfMap();
   const cards = sortedTables().map(t => {
@@ -830,4 +872,5 @@ function exportPrint() {
   setTimeout(() => window.print(), 50);
 }
 
+showBackupBar();
 render();

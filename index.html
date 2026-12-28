@@ -26,6 +26,11 @@
     <nav id="stepper" class="stepper"></nav>
   </header>
   <div id="saveWarn" class="savewarn" role="alert" hidden>Plan bu tarayıcıya kaydedilemiyor. Kaybetmemek için <b>5. Dışa aktar</b> adımından “Planı kaydet” ile dosyaya alın.</div>
+  <div id="backupBar" class="backupbar" role="status" hidden>
+    <span>Plan yalnız bu tarayıcıda duruyor. Yedeğini dosyaya alın.</span>
+    <button class="btn sm" data-act="backupNow">Yedek al</button>
+    <button class="btn ghost sm" data-act="backupLater">Sonra</button>
+  </div>
   <main id="view"></main>
   <dialog id="confirm" class="card" aria-labelledby="confirmText">
     <form method="dialog">
