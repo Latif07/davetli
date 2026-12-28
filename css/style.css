@@ -159,6 +159,10 @@ table.gt input:hover,table.gt select:hover{border-color:var(--line)}
 #printArea{display:none}
 .savewarn{background:#e3f0fc;color:var(--bad);border-bottom:1px solid var(--bad);padding:8px 14px;flex:none}
 .savewarn[hidden]{display:none}
+.backupbar{display:flex;align-items:center;justify-content:center;gap:8px;background:#fdf6e6;border-bottom:1px solid var(--brass-l);padding:6px 10px;flex:none;font-size:13px;line-height:1.35}
+.backupbar[hidden]{display:none}
+.backupbar span{min-width:0}
+.backupbar .btn{flex:none;white-space:nowrap}
 .stagecol{position:relative}
 .welcome{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(420px,calc(100% - 40px));background:var(--panel);border:1px solid var(--brass-l);border-radius:var(--r);padding:16px 20px;text-align:center;pointer-events:none;box-shadow:0 8px 24px rgba(20,36,58,.12)}
 .welcome h2{margin:0 0 6px;font-family:var(--serif);font-size:20px;color:var(--plum)}
