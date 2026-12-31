@@ -261,3 +261,6 @@ table.gt input:hover,table.gt select:hover{border-color:var(--line)}
   .pbreak{page-break-after:always}
   #printArea .cardsGrid{grid-template-columns:repeat(4,1fr)}
 }
+.fb{text-align:center;padding:4px 12px 12px;flex:none}
+body.fit .fb{display:none}
+@media print{.fb{display:none}}
