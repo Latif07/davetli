@@ -923,3 +923,24 @@ test('on a phone the reminder has finger-sized buttons and fits the screen', asy
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= 390));
   }
 });
+
+test('comments: an empty one is refused, a failed one is kept, a sent one names the app', async () => {
+  const page = await open();
+  const sent = []; let status = 403;
+  await page.route('https://firestore.googleapis.com/**', (r) => { sent.push(r.request().postDataJSON().writes[0].update.fields); return r.fulfill({ status, json: {}, headers: { 'access-control-allow-origin': '*' } }); });
+  await go(page, 5); // the hall and seating steps fill the screen, so the button is on the other steps
+  await page.click('[data-feedback]');
+  await page.click('.lt-fb .fb-go');
+  assert.match(await page.textContent('.lt-fb .fb-say'), /Önce/);
+  assert.equal(sent.length, 0);
+  await page.fill('.lt-fb textarea', 'Deneme yorumu');
+  await page.click('.lt-fb .fb-go');
+  await page.waitForSelector('.lt-fb .fb-say.bad');
+  assert.equal(await page.inputValue('.lt-fb textarea'), 'Deneme yorumu'); // kept when sending fails
+  status = 200;
+  await page.click('.lt-fb .fb-go');
+  await page.waitForSelector('.lt-fb .fb-say.good');
+  assert.deepEqual([sent.at(-1).app.stringValue, sent.at(-1).text.stringValue], ['Davetli', 'Deneme yorumu']);
+  await page.click('.lt-fb .fb-x');
+  assert.equal(await page.locator('.lt-fb').count(), 0);
+});
