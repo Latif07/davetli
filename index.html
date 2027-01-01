@@ -9,6 +9,8 @@
   <meta name="description" content="Düğün, gala ve toplantılar için ücretsiz oturma planı aracı: masaları kurun, misafirleri yerleştirin, PDF veya Excel olarak alın.">
   <link rel="canonical" href="https://latif07.github.io/davetli/">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="manifest" href="manifest.webmanifest">
   <meta property="og:type" content="website">
   <meta property="og:locale" content="tr_TR">
   <meta property="og:title" content="Davetli — Oturma Planı">
@@ -32,7 +34,7 @@
     <button class="btn ghost sm" data-act="backupLater">Sonra</button>
   </div>
   <main id="view"></main>
-  <footer class="fb"><button class="btn ghost sm" data-feedback>Yorum yaz</button></footer>
+  <footer class="fb"><button class="btn ghost sm" data-feedback>Yorum yaz</button><lt-foot></lt-foot></footer>
   <dialog id="confirm" class="card" aria-labelledby="confirmText">
     <form method="dialog">
       <p id="confirmText"></p>
@@ -42,6 +44,7 @@
   <div id="toast" role="status"></div>
   <div id="printArea"></div>
   <script src="js/feedback.js" data-app="Davetli"></script>
+  <script src="js/lt.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>
