@@ -770,6 +770,26 @@ test('the PNG export is a real image at twice the plan size', async () => {
   assert.equal(file.data.readUInt32BE(16), width * 2);
 });
 
+test('on a phone the plan picture opens the share sheet; a failed share downloads, a closed one does not', async () => {
+  const page = await open(plan({ step: 5 }), { hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 },
+    setup: p => p.addInitScript(() => {
+      window.shared = [];
+      navigator.canShare = d => d.files[0].type === 'image/png';
+      navigator.share = async d => { window.shared.push([d.files[0].name, d.files[0].size > 1000, d.title]); if (window.shareError) throw new DOMException('x', window.shareError); };
+    }) });
+  const button = page.locator('[data-act="exPng"]');
+  assert.equal(await button.textContent(), 'Planı resim olarak paylaş');
+  await button.click(); await page.waitForFunction(() => window.shared.length === 1);
+  assert.deepEqual(await page.evaluate(() => window.shared[0]), ['deneme-gecesi.png', true, 'Deneme Gecesi']);
+  let downloads = 0; page.on('download', () => downloads++);
+  await page.evaluate(() => { window.shareError = 'AbortError'; });
+  await button.click(); await page.waitForFunction(() => window.shared.length === 2); await page.waitForTimeout(300);
+  assert.equal(downloads, 0);
+  await page.evaluate(() => { window.shareError = 'NotAllowedError'; });
+  const file = await download(page, () => button.click());
+  assert.equal(file.name, 'deneme-gecesi.png');
+});
+
 test('a picture that cannot be drawn is reported', async () => {
   const page = await open(plan({ step: 5 }));
   await page.evaluate(() => {
