@@ -452,6 +452,7 @@ function view5() {
     <section class="card"><h3>Dışa aktar</h3><div class="btns">
       <button class="btn" data-act="exPng">Plan görseli (PNG)</button>
       <button class="btn" data-act="exPrint">Yazdır / PDF</button>
+      <button class="btn" data-act="exDoor">Kapı listesi (ada göre)</button>
       <button class="btn ghost" data-act="exCsv">Liste (CSV / Excel)</button>
       <button class="btn ghost" data-act="exJson">Planı kaydet (JSON)</button>
       <label class="btn ghost" style="cursor:pointer">Plan yükle (JSON)<input type="file" accept=".json" data-chg="jsonload" hidden></label>
@@ -638,7 +639,7 @@ const act = {
   fcat(el) { const id = el.dataset.id; F.cats.has(id) ? F.cats.delete(id) : F.cats.add(id); render(); },
   fclear() { F.q = ''; F.cats.clear(); F.status = 'all'; render(); },
   unassign(el) { const k = seatOfMap()[el.dataset.id]; if (k) delete S.assign[k]; UI.pick = null; commit(); },
-  exPng: exportPng, exPrint: exportPrint, exCsv: exportCsv, exJson: exportJson,
+  exPng: exportPng, exPrint: exportPrint, exDoor: exportDoorList, exCsv: exportCsv, exJson: exportJson,
   backupNow() { exportJson(); toast('Yedek indirildi'); },
   backupLater() { backup.snooze = Date.now() + BACKUP_SNOOZE; storeBackup(); $('#backupBar').hidden = true; },
   reset() { askConfirm('Tüm plan (masalar ve misafirler) silinsin mi?', () => { S = freshState(); S.step = 1; UI.sel = UI.pick = null; UI.zoom = 1; commit(); }); },
@@ -869,6 +870,18 @@ function exportPrint() {
   $('#printArea').innerHTML = `<div class="pbreak"><h1>${esc(S.event)}</h1>${planSVG({ live: false, vb: contentBounds() })}</div>
     <h2>Masa listesi</h2><div class="cardsGrid">${cards}</div>
     ${un.length ? `<h2 style="margin-top:14px">Yerleşmeyenler</h2><p>${un.map(g => esc(g.name)).join(', ')}</p>` : ''}`;
+  setTimeout(() => window.print(), 50);
+}
+
+/* For whoever welcomes the guests: names in alphabetical order, each with its table number. */
+function exportDoorList() {
+  if (!S.guests.length) return toast('Henüz misafir yok');
+  const sm = seatOfMap(), no = Object.fromEntries(S.tables.map(t => [t.id, t.no]));
+  const rows = [...S.guests].sort((a, b) => a.name.localeCompare(b.name, 'tr')).map(g => {
+    const key = sm[g.id];
+    return `<li><span>${esc(g.name)}${g.title ? ` <small>${esc(g.title)}</small>` : ''}</span><b>${key ? `Masa ${no[parseKey(key).tid]}` : 'Masası yok'}</b></li>`;
+  }).join('');
+  $('#printArea').innerHTML = `<h1>${esc(S.event)}</h1><h2>Kapı listesi: ${S.guests.length} misafir</h2><ul class="door">${rows}</ul>`;
   setTimeout(() => window.print(), 50);
 }
 

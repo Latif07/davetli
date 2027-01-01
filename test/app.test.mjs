@@ -791,6 +791,23 @@ test('printing prepares the plan, table lists and the unseated', async () => {
   assert.match(area, /Bora Deneme, Cem Sınama/);
 });
 
+test('the door list has every guest in Turkish order with the table', async () => {
+  const guests = ['Zeki Örnek', 'Çınar Örnek', 'Cem <b>Örnek</b>', 'İnci Örnek', 'Irmak Örnek'].map((name, i) => ({ id: 'g' + i, name, title: '', cat: '' }));
+  const page = await open(plan({ step: 5, guests, assign: { 't2:0': 'g0', 't1:3': 'g1' } }), {
+    setup: p => p.addInitScript(() => { window.printed = 0; window.print = () => { window.printed++; }; }),
+  });
+  await page.click('[data-act="exDoor"]');
+  await page.waitForFunction(() => window.printed === 1);
+  assert.deepEqual(await page.locator('#printArea .door li').evaluateAll(l => l.map(x => x.textContent)),
+    ['Cem <b>Örnek</b>Masası yok', 'Çınar ÖrnekMasa 1', 'Irmak ÖrnekMasası yok', 'İnci ÖrnekMasası yok', 'Zeki ÖrnekMasa 2']);
+});
+
+test('a door list without guests is not printed', async () => {
+  const page = await open(plan({ step: 5, guests: [], assign: {} }));
+  await page.click('[data-act="exDoor"]');
+  assert.equal(await toast(page), 'Henüz misafir yok');
+});
+
 test('an empty plan can still be opened at every step', async () => {
   const page = await open();
   for (const n of [2, 3, 4, 5, 1]) await go(page, n);

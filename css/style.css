@@ -260,6 +260,10 @@ table.gt input:hover,table.gt select:hover{border-color:var(--line)}
   #printArea svg{width:100%;height:auto;max-height:170mm}
   .pbreak{page-break-after:always}
   #printArea .cardsGrid{grid-template-columns:repeat(4,1fr)}
+  #printArea .door{list-style:none;margin:0;padding:0;columns:3;column-gap:10mm;font-size:14px}
+  #printArea .door li{display:flex;justify-content:space-between;gap:8px;padding:4px 0;border-bottom:1px solid #bbb;break-inside:avoid}
+  #printArea .door span{min-width:0;overflow-wrap:anywhere}
+  #printArea .door b{white-space:nowrap}
 }
 .fb{text-align:center;padding:4px 12px 12px;flex:none}
 body.fit .fb{display:none}
