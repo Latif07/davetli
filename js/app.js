@@ -434,6 +434,7 @@ function view4() {
     ${sm[picked.id] ? `<button class="btn sm" data-act="unassign" data-id="${picked.id}">Kaldır</button>` : ''}<button class="btn sm" data-act="zoomFit">Sığdır</button><button class="btn sm" data-act="unpick">Vazgeç</button></div>` : '';
   return `<div class="split"><aside class="side">
     ${box}<section class="card"><h3>Misafirler</h3>${filterBar()}</section>
+    <div id="autoSeat">${autoButton()}</div>
     <div class="glist" id="glist">${listHTML(true)}</div>
     <div class="stats"><div><b>${S.guests.length}</b><span>Misafir</span></div><div><b>${placed}</b><span>Yerleşen</span></div><div><b>${seatsTotal - placed}</b><span>Boş koltuk</span></div></div>
   </aside><div class="stagecol">${bar || zoomBar(st ? 'Masa ' + st.no : `${placed}/${S.guests.length} yerleşti`)}<div class="canvasWrap"><div class="planbox" id="planWrap">${planSVG({ live: true, mode: 4, sel: UI.sel, dim: true })}</div></div>
@@ -608,6 +609,7 @@ const act = {
   },
   unpick() { UI.pick = null; render(); },
   seat(el) { tapSeat(el.dataset.key); },
+  autoSeat,
   addTables,
   delTable(el) {
     const t = tbl(el.dataset.id), n = filled(t);
@@ -687,6 +689,7 @@ document.addEventListener('input', e => {
 });
 function refreshResults() {
   const gl = $('#glist'); if (gl) gl.innerHTML = listHTML(S.step === 4);
+  const as = $('#autoSeat'); if (as) as.innerHTML = autoButton();
   const fc = $('#fcount'); if (fc) fc.textContent = `(${S.guests.filter(matches).length} / ${S.guests.length})`;
   const pw = $('#planWrap'); if (pw) pw.innerHTML = planSVG({ live: true, mode: 4, sel: UI.sel, dim: true });
 }
@@ -827,6 +830,43 @@ function place(gid, key) {
   if (prev) delete S.assign[prev];
   if (occ) { if (prev) S.assign[prev] = occ; else toast(guest(occ).name + ' masadan çıkarıldı'); }
   S.assign[key] = gid; UI.sel = parseKey(key).tid; UI.pick = null; UI.just = key; commit();
+}
+
+// Seats the listed guests who have no seat yet, each category together; nobody already seated moves.
+const waiting = () => { const sm = seatOfMap(); return S.guests.filter(g => !sm[g.id] && matches(g)); };
+function seatGroup(group) {
+  let left = group.slice();
+  const categoryId = group[0].cat;
+  while (left.length) {
+    const tables = sortedTables().map(t => {
+      const seats = [...Array(t.seats).keys()], there = seats.map(i => guest(S.assign[t.id + ':' + i])).filter(Boolean);
+      const own = there.filter(g => g.cat === categoryId).length, free = t.seats - there.length;
+      return { t, free, own, strangers: there.length - own, fits: free >= left.length };
+    }).filter(x => x.free);
+    if (!tables.length) break;
+    // Where the whole rest fits: beside their own people, then away from other groups, then the tightest table.
+    // Where it does not: beside their own people, then the table with the most room.
+    tables.sort((a, b) => b.fits - a.fits || b.own - a.own || (a.fits ? a.strangers - b.strangers || a.free - b.free : b.free - a.free));
+    const { t } = tables[0];
+    for (let i = 0; i < t.seats && left.length; i++) if (!S.assign[t.id + ':' + i]) S.assign[t.id + ':' + i] = left.shift().id;
+  }
+  return left.length;
+}
+function autoSeat() {
+  const list = waiting(), groups = new Map();
+  list.filter(g => cat(g.cat)).forEach(g => groups.set(g.cat, [...(groups.get(g.cat) || []), g]));
+  let left = 0;
+  for (const group of [...groups.values()].sort((a, b) => b.length - a.length)) left += seatGroup(group);
+  for (const g of list.filter(g => !cat(g.cat))) left += seatGroup([g]);   // no category: no group to keep together
+  const seated = list.length - left;
+  UI.pick = null;
+  if (!seated) { toast('Boş koltuk kalmadı'); return; }
+  commit();
+  toast(left ? `${seated} misafir oturdu, ${left} misafire yer kalmadı` : `${seated} misafir oturdu. Beğenmezseniz yukarıdaki ↶ geri alır`);
+}
+function autoButton() {
+  const n = waiting().length;
+  return n && S.tables.length ? `<button class="btn wide" data-act="autoSeat">${filterOn() ? 'Listedeki' : 'Yerleşmeyen'} ${n} misafiri gruplarına göre oturt</button>` : '';
 }
 
 /* ---------- Dışa aktarma ---------- */

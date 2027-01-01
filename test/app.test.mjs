@@ -514,6 +514,55 @@ test('pick a guest, tap an empty seat, and the guest sits there', async () => {
   assert.deepEqual(await page.locator('.stats b').allTextContents(), ['3', '2', '10']);
 });
 
+// n guests of one category, named after it
+const crowd = (c, n) => Array.from({ length: n }, (_, i) => ({ id: `${c || 'x'}n${i}`, name: `${c || 'Tek'} ${i}`, title: '', cat: c }));
+// Who sits where, as category counts per table: { t1: { c1: 2 } }
+const tablesByCategory = page => page.evaluate(() => {
+  const out = {};
+  for (const [k, gid] of Object.entries(S.assign)) { const t = k.split(':')[0], c = guest(gid).cat || '-'; (out[t] ||= {})[c] = (out[t][c] || 0) + 1; }
+  return out;
+});
+
+test('one tap seats each group at its own table, moves nobody, and is undone at once', async () => {
+  const page = await open(plan({ guests: [...plan().guests.slice(0, 1), ...crowd('c2', 5), ...crowd('c1', 4)] }));
+  const button = page.locator('[data-act="autoSeat"]');
+  assert.equal(await button.textContent(), 'Yerleşmeyen 9 misafiri gruplarına göre oturt');
+  await button.click();
+  assert.deepEqual(await tablesByCategory(page), { t1: { c1: 5 }, t2: { c2: 5 } });
+  assert.equal((await assign(page))['t1:0'], 'g1', 'the seated guest stays');
+  assert.match(await toast(page), /9 misafir oturdu/);
+  assert.equal(await button.count(), 0, 'nobody is left to seat');
+  await page.click('#undo');
+  assert.deepEqual(await assign(page), { 't1:0': 'g1' });
+});
+
+test('a group too large for a table is split over as few as possible; those without a seat are counted', async () => {
+  const page = await open(plan({ assign: {}, guests: [...crowd('c1', 8), ...crowd('', 6)] }));
+  await page.click('[data-act="autoSeat"]');
+  assert.deepEqual(await tablesByCategory(page), { t1: { c1: 6 }, t2: { c1: 2, '-': 4 } });
+  assert.equal(await toast(page), '12 misafir oturdu, 2 misafire yer kalmadı');
+  const before = await assign(page);
+  await page.click('[data-act="autoSeat"]');
+  assert.equal(await toast(page), 'Boş koltuk kalmadı');
+  assert.deepEqual(await assign(page), before);
+});
+
+test('a small group takes the tightest empty table; the filter limits who is seated', async () => {
+  const tables = [{ id: 't1', no: 1, shape: 'round', seats: 10, rot: 0, x: 250, y: 350 }, { id: 't2', no: 2, shape: 'round', seats: 4, rot: 0, x: 750, y: 350 }];
+  const page = await open(plan({ tables, assign: {}, guests: [...crowd('c1', 3), ...crowd('c2', 2)] }));
+  await page.click('.chip[data-id="c1"]');
+  assert.equal(await page.textContent('[data-act="autoSeat"]'), 'Listedeki 3 misafiri gruplarına göre oturt');
+  await page.click('[data-act="autoSeat"]');
+  assert.deepEqual(await tablesByCategory(page), { t2: { c1: 3 } });
+  await page.fill('#fSearch', 'yok böyle biri');
+  assert.equal(await page.locator('[data-act="autoSeat"]').count(), 0);
+});
+
+test('without tables there is no seating button', async () => {
+  const page = await open(plan({ tables: [], assign: {} }));
+  assert.equal(await page.locator('[data-act="autoSeat"]').count(), 0);
+});
+
 test('tapping an empty seat with nobody picked explains what to do', async () => {
   const page = await open(plan());
   await page.locator('#plan [data-seat="t2:0"]').click();
