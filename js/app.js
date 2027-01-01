@@ -450,7 +450,7 @@ function view5() {
   return `<div class="page">
     ${un.length ? `<div class="warn">${un.length} misafir henüz bir masaya yerleşmedi. ${empty} boş koltuk var.</div>` : ''}
     <section class="card"><h3>Dışa aktar</h3><div class="btns">
-      <button class="btn" data-act="exPng">Plan görseli (PNG)</button>
+      <button class="btn" data-act="exPng">${canSharePicture() ? "Planı resim olarak paylaş" : "Plan görseli (PNG)"}</button>
       <button class="btn" data-act="exPrint">Yazdır / PDF</button>
       <button class="btn" data-act="exDoor">Kapı listesi (ada göre)</button>
       <button class="btn ghost" data-act="exCsv">Liste (CSV / Excel)</button>
@@ -836,13 +836,25 @@ function download(name, data, type) {
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 const fname = ext => (S.event || 'oturma-plani').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').toLowerCase() + '.' + ext;
+// A phone opens its share sheet (WhatsApp, gallery); a computer or a browser without file sharing downloads the picture
+const pngFile = data => new File([data], fname('png'), { type: 'image/png' });
+const canSharePicture = () => matchMedia('(pointer: coarse)').matches && !!navigator.canShare?.({ files: [pngFile('')] });
+async function savePicture(blob) {
+  if (!blob) return toast('PNG oluşturulamadı');
+  const file = pngFile(blob);
+  if (canSharePicture()) {
+    try { await navigator.share({ files: [file], title: S.event || 'Oturma planı' }); return; }
+    catch (e) { if (e.name === 'AbortError') return; }      // closed on purpose; any other failure falls back to the download
+  }
+  download(file.name, blob);
+}
 function exportPng() {
   const vb = contentBounds(), svg = planSVG({ live: false, vb, title: S.event }), k = 2;
   const img = new Image();
   img.onload = () => {
     const c = document.createElement('canvas'); c.width = vb[2] * k; c.height = vb[3] * k;
     c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-    c.toBlob(b => download(fname('png'), b), 'image/png');
+    c.toBlob(b => savePicture(b), 'image/png');
   };
   img.onerror = () => toast('PNG oluşturulamadı');
   img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
