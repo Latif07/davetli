@@ -32,7 +32,7 @@ function record() {
   undoStack.push(lastSnap); if (undoStack.length > 50) undoStack.shift();
   lastSnap = now; $('#undo').hidden = false;
 }
-function save() { record(); trackBackup(); clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(S)); $('#saveWarn').hidden = true; } catch { $('#saveWarn').hidden = false; } }, 150); }
+function save() { record(); trackBackup(); clearTimeout(saveT); saveT = setTimeout(() => { saveT = 0; try { localStorage.setItem(KEY, JSON.stringify(S)); $('#saveWarn').hidden = true; } catch { $('#saveWarn').hidden = false; } }, 150); }
 
 const F = { q: '', cats: new Set(), status: 'all' };      // filtre (kaydedilmez)
 const UI = { shape: 'round', seats: 10, count: 1, sel: null, bulkErr: '', zoom: 1, pick: null, just: null, centre: null };
@@ -44,7 +44,8 @@ const tbl = id => S.tables.find(t => t.id === id);
 const guest = id => S.guests.find(g => g.id === id);
 const cat = id => S.cats.find(c => c.id === id);
 const catColor = g => (cat(g.cat) || {}).color || '#64748b';
-const catName = g => (cat(g.cat) || {}).name || 'Kategorisiz';
+const NO_CAT = 'Kategorisiz';
+const catName = g => (cat(g.cat) || {}).name || NO_CAT;
 const parseKey = k => { const [t, i] = k.split(':'); return { tid: t, idx: +i }; };
 const sortedTables = () => [...S.tables].sort((a, b) => a.no - b.no);
 
@@ -303,9 +304,9 @@ function filterBar() {
   const counts = {}; S.guests.forEach(g => { const k = g.cat || '_'; counts[k] = (counts[k] || 0) + 1; });
   const chip = (id, name, color) => `<button class="chip ${F.cats.has(id) ? 'on' : ''}" style="--c:${color}" data-act="fcat" data-id="${id}">${esc(name)}<b>${counts[id] || 0}</b></button>`;
   return `<div class="filters">
-    <input id="fSearch" data-inp="search" placeholder="İsim veya unvan ara…" value="${esc(F.q)}">
+    <input id="fSearch" aria-label="Misafir ara" data-inp="search" placeholder="İsim veya unvan ara…" value="${esc(F.q)}">
     <div class="chips">${S.cats.filter(c => S.step !== 4 || counts[c.id] || F.cats.has(c.id)).map(c => chip(c.id, c.name, c.color)).join('')}${counts._ ? chip('_', 'Kategorisiz', '#64748b') : ''}</div>
-    <div class="row"><select data-chg="fstatus"><option value="all"${F.status === 'all' ? ' selected' : ''}>Tüm misafirler</option><option value="unplaced"${F.status === 'unplaced' ? ' selected' : ''}>Yerleşmemiş</option><option value="placed"${F.status === 'placed' ? ' selected' : ''}>Yerleşmiş</option></select>
+    <div class="row"><select data-chg="fstatus" aria-label="Duruma göre göster"><option value="all"${F.status === 'all' ? ' selected' : ''}>Tüm misafirler</option><option value="unplaced"${F.status === 'unplaced' ? ' selected' : ''}>Yerleşmemiş</option><option value="placed"${F.status === 'placed' ? ' selected' : ''}>Yerleşmiş</option></select>
     ${filterOn() ? '<button class="btn ghost sm" data-act="fclear">Temizle</button>' : ''}</div></div>`;
 }
 function listHTML(draggable) {
@@ -570,12 +571,40 @@ function parseCSV(text) {
   row.push(cell); rows.push(row);
   return rows.map(r => r.map(c => c.trim())).filter(r => r.some(Boolean));
 }
+/* Columns are found by their headings, so our own exported list (Masa No; Koltuk; Ad Soyad; …) can be read back.
+   Without a heading row the order is name; title; category. */
+const HEADS = {
+  name: ['ad', 'ad soyad', 'ad soyadı', 'adı soyadı', 'adı', 'isim', 'isim soyisim', 'misafir', 'name'],
+  last: ['soyad', 'soyadı', 'soyisim', 'surname'],
+  title: ['unvan', 'ünvan', 'unvanı', 'ünvanı', 'görev', 'görevi', 'title'],
+  cat: ['kategori', 'grup', 'category'],
+};
+function columnsOf(row) {
+  const cells = row.map(c => c.toLocaleLowerCase('tr').replace(/\s+/g, ' '));
+  const at = key => cells.findIndex(c => HEADS[key].includes(c) || HEADS[key].includes(c.replace(/ı/g, 'i')));
+  const col = { name: at('name'), last: at('last'), title: at('title'), cat: at('cat') };
+  const known = Object.values(col).filter(i => i >= 0).length;
+  if (col.name < 0 || (col.name > 0 && known < 2)) return null;      // a guest, not a heading
+  return col.name === 0 && known === 1 ? { name: 0, last: -1, title: 1, cat: 2 } : col;
+}
 function importRows(text) {
   let rows = parseCSV(text);
-  if (rows.length && /^(ad|ad soyad|[iİ]s[iİ]m|name)$/i.test(rows[0][0])) rows = rows.slice(1);
+  const head = rows.length ? columnsOf(rows[0]) : null, col = head || { name: 0, last: -1, title: 1, cat: 2 };
+  if (head) rows = rows.slice(1);
+  const plain = v => (v || '').replace(/^'(?=\s*[=+\-@＝＋－＠])/, '');     // the mark our export puts before a formula
   let n = 0;
-  for (const r of rows) { if (!r[0]) continue; S.guests.push({ id: uid(), name: r[0], title: r[1] || '', cat: category(r[2] || '') }); n++; }
+  for (const r of rows) {
+    const name = [plain(r[col.name]), plain(r[col.last])].filter(Boolean).join(' '); if (!name) continue;
+    const c = plain(r[col.cat]);
+    S.guests.push({ id: uid(), name, title: plain(r[col.title]), cat: c === NO_CAT ? '' : category(c) }); n++;
+  }
   return n;
+}
+/* Excel on Turkish Windows saves "CSV" as windows-1254 and "Unicode text" as UTF-16. */
+function decodeText(buffer) {
+  const b = new Uint8Array(buffer);
+  if (b[0] === 0xFF && b[1] === 0xFE) return new TextDecoder('utf-16le').decode(b);
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(b); } catch { return new TextDecoder('windows-1254').decode(b); }
 }
 
 function askConfirm(message, onOk, okLabel = 'Sil') {
@@ -666,7 +695,7 @@ const chg = {
   catname(el) { const c = cat(el.dataset.id); c.name = el.value.trim() || c.name; commit(); },
   catcolor(el) { cat(el.dataset.id).color = el.value; save(); },
   fstatus(el) { F.status = el.value; render(); },
-  csv(el) { const f = el.files[0]; if (!f) return; f.text().then(t => { const n = importRows(t.replace(/^﻿/, '')); toast(n + ' misafir içe aktarıldı'); commit(); }); },
+  csv(el) { const f = el.files[0]; if (!f) return; f.arrayBuffer().then(b => { const n = importRows(decodeText(b)); toast(n + ' misafir içe aktarıldı'); commit(); }); },
   jsonload(el) {
     const f = el.files[0]; if (!f) return;
     f.text().then(t => { try { const d = JSON.parse(t); if (!d || !Array.isArray(d.guests)) throw 0; const next = sanitizeState(d); if (!next) throw 0; S = Object.assign(next, { step: 5 }); UI.sel = null; commit(); markBackedUp(); toast('Plan yüklendi'); } catch { toast('Geçersiz plan dosyası'); } });
@@ -936,6 +965,26 @@ function exportDoorList() {
   $('#printArea').innerHTML = `<h1>${esc(S.event)}</h1><h2>Kapı listesi: ${S.guests.length} misafir</h2><ul class="door">${rows}</ul>`;
   setTimeout(() => window.print(), 50);
 }
+
+/* ---------- The same plan open in two tabs ---------- */
+/* The newest saved plan is taken over, so an old tab cannot write its old copy over it. It can be undone like any change. */
+function adoptSaved() {
+  if (saveT) return;                                       // a change made here is being saved right now
+  const next = load(); if (!next) return;
+  const old = S; S = Object.assign(next, { step: S.step });
+  if (snap() === lastSnap) { S = old; return; }
+  record();
+  if (!tbl(UI.sel)) UI.sel = null;
+  const typed = [...document.querySelectorAll('#view input[id], #view textarea[id]')].filter(el => el.value !== el.defaultValue).map(el => [el.id, el.value]);
+  render();
+  for (const [id, value] of typed) { const el = document.getElementById(id); if (el) el.value = value; }
+  toast('Plan başka sekmede değişti, burada da güncellendi');
+}
+window.addEventListener('storage', e => {
+  if (e.key === BACKUP_KEY) backup = loadBackup() || backup;
+  if (e.key === KEY) adoptSaved();
+});
+window.addEventListener('pageshow', e => { if (e.persisted) { backup = loadBackup() || backup; adoptSaved(); } });   // back to a page the browser kept asleep
 
 showBackupBar();
 render();
