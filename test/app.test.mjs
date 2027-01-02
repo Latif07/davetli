@@ -452,6 +452,68 @@ test('a header row starting with a capital "İsim" is not imported as a guest', 
   assert.deepEqual((await st(page)).guests.map(g => g.name), ['Ece Örnek']);
 });
 
+const importFile = async (page, buffer, count) => {
+  await page.setInputFiles('[data-chg="csv"]', { name: 'liste.csv', mimeType: 'text/csv', buffer });
+  await page.waitForFunction(n => S.guests.length === n, count);
+  return page.evaluate(() => S.guests.map(g => [g.name, g.title, catName(g)]));
+};
+
+test('our own exported list can be read back: no seat numbers as names, no heading as a guest', async () => {
+  const state = plan({ step: 5 });
+  state.guests[1].name = '=HYPERLINK("x")';
+  const page = await open(state);
+  const before = await page.evaluate(() => S.guests.map(g => [g.name, g.title, catName(g)]));
+  const file = await download(page, () => page.click('[data-act="exCsv"]'));
+  await page.evaluate(() => { S.guests = []; S.assign = {}; S.step = 2; commit(); });
+  const cats = await page.evaluate(() => S.cats.length);
+  assert.deepEqual(await importFile(page, file.data, 3), before);
+  assert.equal(await page.evaluate(() => S.cats.length), cats); // "Kategorisiz" does not become a category
+});
+
+test('lists from Turkish Excel (windows-1254, UTF-16) keep their letters', async () => {
+  const empty = plan({ step: 2, guests: [], assign: {} });
+  const page = await open(empty);
+  const cp1254 = Buffer.from('Ad Soyad;Unvan\r\nI\u015f\u0131k \u011eurur;\u00d6\u011fretmen'.replace(/[ışğĞİŞ]/g, c => ({ ı: '\xfd', ş: '\xfe', ğ: '\xf0', Ğ: '\xd0', İ: '\xdd', Ş: '\xde' }[c])), 'latin1');
+  assert.deepEqual(await importFile(page, cp1254, 1), [['Işık Ğurur', 'Öğretmen', 'Kategorisiz']]);
+  const page2 = await open(empty);
+  assert.deepEqual(await importFile(page2, Buffer.from('\uFEFFİsim\tUnvan\r\nŞule Örnek\tMimar', 'utf16le'), 1), [['Şule Örnek', 'Mimar', 'Kategorisiz']]);
+});
+
+test('columns are found by their headings; a list without headings keeps its order', async () => {
+  const page = await open(plan({ step: 2, guests: [], assign: {} }));
+  const read = text => page.evaluate(t => { S.guests = []; importRows(t); return S.guests.map(g => [g.name, g.title, catName(g)]); }, text);
+  assert.deepEqual(await read('KATEGORİ;ADI;SOYADI;GÖREVİ\nBasın;Ece;Örnek;Mimar'), [['Ece Örnek', 'Mimar', 'Basın']]);
+  assert.deepEqual(await read('Ad Soyad;Firma\nEce Örnek;Yapı Ltd'), [['Ece Örnek', 'Yapı Ltd', 'Kategorisiz']]);
+  assert.deepEqual(await read('Ece Örnek;Mimar;Basın'), [['Ece Örnek', 'Mimar', 'Basın']]);
+});
+
+test('a change made in another tab is taken over and can be undone; half-typed text stays', async () => {
+  const page = await open(plan({ step: 2 }));
+  const other = await page.context().newPage();
+  await other.goto(`${app.origin}/`);
+  await page.fill('#bulk', 'yarım kalan');
+  await other.evaluate(() => { S.guests.push({ id: 'yeni', name: 'Yeni Misafir', title: '', cat: '' }); S.step = 3; commit(); });
+  await page.waitForFunction(() => S.guests.length === 4);
+  assert.equal(await page.evaluate(() => S.step), 2);
+  assert.equal(await page.inputValue('#bulk'), 'yarım kalan');
+  assert.match(await toast(page), /başka sekmede değişti/);
+  await page.evaluate(() => { S.event = 'İkinci'; commit(); });
+  assert.deepEqual(await stored(page).then(s => [s.event, s.guests.length]), ['İkinci', 4]);
+  await page.click('#undo'); await page.click('#undo');
+  assert.equal(await page.evaluate(() => S.guests.length), 3);
+});
+
+test('a change being saved here is not replaced by the other tab; a broken copy is ignored', async () => {
+  const page = await open(plan({ step: 2 }));
+  const r = await page.evaluate(() => {
+    const send = v => { localStorage.setItem(KEY, v); dispatchEvent(new StorageEvent('storage', { key: KEY, newValue: v })); };
+    send('{bozuk'); const broken = S.guests.length;
+    S.event = 'Benim'; save(); send(JSON.stringify({ ...S, event: 'Öteki' }));
+    return [broken, S.event];
+  });
+  assert.deepEqual(r, [3, 'Benim']);
+});
+
 /* ---------- Step 3: filter and categories ---------- */
 
 test('search, category chips and status filter the list; clear resets', async () => {
